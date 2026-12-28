@@ -66,6 +66,29 @@ bool ensureMediaFoundation(std::string* err) {
     return true;
 }
 
+// NVIDIA's encoder can still start a queued work item after Shutdown() and then locks a deleted
+// critical section. Holding the last reference for a second lets that item finish.
+struct DelayedRelease final : IMFAsyncCallback {
+    std::atomic<ULONG> refs{1};
+    ComPtr<IUnknown> held;
+    explicit DelayedRelease(IUnknown* object) : held(object) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        const bool known = riid == IID_IUnknown || riid == __uuidof(IMFAsyncCallback);
+        *ppv = known ? static_cast<IMFAsyncCallback*>(this) : nullptr;
+        if (known) AddRef();
+        return known ? S_OK : E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return refs.fetch_add(1, std::memory_order_relaxed) + 1; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG n = refs.fetch_sub(1, std::memory_order_acq_rel) - 1;
+        if (n == 0) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE GetParameters(DWORD*, DWORD*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Invoke(IMFAsyncResult*) override { return S_OK; }
+};
+
 } // namespace
 
 bool Encoder::requireHr(HRESULT hr, const char* op, std::string* err) {
@@ -103,6 +126,11 @@ void Encoder::AsyncState::shutdownMftLocked(bool sentEndOfStream) {
     } else if (mft) {
         ComPtr<IMFShutdown> sd;
         if (SUCCEEDED(mft.As(&sd))) sd->Shutdown();
+    }
+    if (events) {
+        ComPtr<IMFAsyncCallback> later;
+        later.Attach(new DelayedRelease(mft.Get()));
+        MFScheduleWorkItem(later.Get(), nullptr, -1000, nullptr);
     }
 }
 
