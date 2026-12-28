@@ -2,10 +2,67 @@
 
 規劃與已測結果：[../chroma-444.md](../chroma-444.md)
 
-**先知道：Windows 主機端的 4:4:4 還沒實作。** 現在能測的是兩件事：
+**先知道：Windows 主機端的 4:4:4 已寫好，但還沒在 Windows 上編譯或執行過。** 先做測試 C；它不需要另一台電腦也能完成前三步。
 
 - **測試 A**：Windows 電腦當「檢視端」，連到已裝本分支版本的 Mac。
-- **測試 B**：確認這張 NVIDIA 顯示卡能編出正確的 4:4:4。通過才值得實作 Windows 主機端。**RTX 4070 Ti 與 RTX 5080 已通過**，數據見規劃文件。
+- **測試 C**：Windows 電腦當「主機端」，用本分支的程式送出 4:4:4。
+- **測試 B**：確認這張 NVIDIA 顯示卡能編出正確的 4:4:4。**RTX 4070 Ti 與 RTX 5080 已通過**，數據見規劃文件。
+
+## 測試 C：Windows 主機端送出 4:4:4
+
+需要 Git、CMake 3.24 以上、Visual Studio 2022 C++ Build Tools（含 Windows SDK）。在 PowerShell 逐行執行：
+
+```powershell
+git clone -b feat/chroma-444 https://github.com/leonininder/tailremote.git; cd tailremote
+```
+
+1. 建置：
+
+   ```powershell
+   .\windows\build.ps1 -Architecture x64 -UnitTests
+   ```
+
+2. 跑全部單元測試：
+
+   ```powershell
+   ctest --test-dir "$env:LOCALAPPDATA\TailRemoteBuild\build-x64" -C Release --output-on-failure
+   ```
+
+3. 單獨跑 4:4:4 測試，並把 1440p 串流存檔：
+
+   ```powershell
+   & "$env:LOCALAPPDATA\TailRemoteBuild\build-x64\Release\test_chroma444.exe" "$env:TEMP\tr444_"
+   ```
+
+   每張 NVIDIA 卡會印出 1440p 與 4K 每格的毫秒數。60 fps 需要小於 16.7 ms。再檢查存檔的實際像素（檔名數字換成印出的 adapter 編號）：
+
+   ```powershell
+   ffmpeg -y -i "$env:TEMP\tr444_0.h264" -vf "scale=in_color_matrix=bt709:flags=neighbor+accurate_rnd+full_chroma_int,format=rgb24,crop=4:1:600:700" -frames:v 1 -f rawvideo px.rgb; Format-Hex px.rgb
+   ```
+
+4. 結束已安裝的官方版 TailRemote（系統匣圖示 → 結束），再啟動本分支版本：
+
+   ```powershell
+   & "$env:LOCALAPPDATA\TailRemoteBuild\build-x64\Release\TailRemote.exe"
+   ```
+
+5. 開啟直連，並記下網址（含通行碼，不要貼到公開地方）：
+
+   ```powershell
+   & "$env:LOCALAPPDATA\TailRemoteBuild\build-x64\Release\tailremote.com" direct on
+   ```
+
+6. 在 Mac 的 Chrome 開那個網址，確認有畫面，再於同一分頁改開 `http://<Windows 的 IP>:7444/?chroma=444`。
+7. 測完把第 5 步的 `on` 改成 `off`，結束本分支版本，再開回官方版。
+
+| 項目 | 通過標準 |
+|---|---|
+| 建置與 ctest | 沒有失敗；4:4:4 測試不能顯示 `SKIP NVENC` |
+| 存檔像素 | 紅、藍交替（同測試 B） |
+| Mac 上的統計資訊 | 顯示 `H264 4:4:4` |
+| 退回 | 不加參數時與原本相同；螢幕接在非 NVIDIA 顯示卡時為 4:2:0 |
+
+Mac 內建螢幕是 3024x1964，Windows 若為 3840x2160 會先縮小。比較細字時，先把 Windows 解析度改成 2560x1440。4K 目前上限 30 fps，等第 3 步量到速度再決定是否放寬。
 
 ## 測試 A：Windows Chrome 看 Mac
 
@@ -69,4 +126,4 @@ Format-Hex px.rgb
 
 請記下顯示卡型號、驅動版本、Chrome 版本，以及 A、B 的結果。
 
-已驗證範圍：測試 B 的圖樣、檢查指令與判定標準已在 Mac 用 `libx264` 試過，能分辨 4:4:4 與 4:2:0。`h264_nvenc` 那一行已在 RTX 4070 Ti 與 RTX 5080 上跑過。測試 A 還沒做。
+已驗證範圍：測試 B 的圖樣、檢查指令與判定標準已在 Mac 用 `libx264` 試過，能分辨 4:4:4 與 4:2:0。`h264_nvenc` 那一行已在 RTX 4070 Ti 與 RTX 5080 上跑過。測試 A、C 還沒做；測試 C 的指令依建置腳本寫成，尚未在 Windows 執行過。

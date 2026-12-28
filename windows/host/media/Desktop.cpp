@@ -12,6 +12,8 @@
 #include <utility>
 
 namespace tv {
+Desktop::Desktop() = default;
+
 Desktop::~Desktop() {
     cachedSrcSrv_.Reset();
     cachedSrcTex_.Reset();

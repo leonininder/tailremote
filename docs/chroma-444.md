@@ -2,7 +2,7 @@
 
 繁體中文測試步驟: [i18n/chroma-444-windows-nvidia-test.zh-TW.md](i18n/chroma-444-windows-nvidia-test.zh-TW.md)
 
-4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS host to Chrome works. Windows and Linux hosts are planned below and not implemented.**
+4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS host to Chrome works. The Windows host with an NVIDIA GPU is written but has not been compiled or run on Windows yet.** Linux hosts are planned below.
 
 ## Use
 
@@ -17,6 +17,14 @@ The viewer's screen needs at least as many physical pixels as the host display. 
 3. ScreenCaptureKit delivers BGRA instead of NV12. VideoToolbox converts it and encodes High 4:4:4 Predictive.
 4. If the encoder refuses the profile, the same payload carries ordinary High 4:2:0.
 5. HDR, HEVC and data saver exclude 4:4:4. Frame rate is capped at 60 up to 6.2 MP and 30 above.
+
+### Windows host (NVIDIA)
+
+- Media Foundation has no 4:4:4 H.264 type, so `NvencEncoder.cpp` calls the driver's `nvEncodeAPI64.dll`, loaded from System32 only. It reuses the ABI definitions of the Linux host; their sizes, field offsets and version values match NVIDIA's `nvEncodeAPI.h` 12.0.
+- The capture shader writes BT.709 limited-range AYUV itself. NVENC could convert ARGB, but its matrix is not documented well enough to match the stream tags.
+- Capture and encoding stay on one GPU. A display on an AMD or Intel GPU, software GDI capture, a missing driver, or any encoder error returns the session to the existing 4:2:0 path.
+- The host reports `chroma444` only if a display is attached to an NVIDIA GPU and the driver confirms H.264 4:4:4.
+- `test_chroma444` checks the shader colours, then encodes 1440p and 2160p on every NVIDIA GPU, prints the time per frame, and is skipped without one.
 
 Two VideoToolbox behaviours to know:
 
@@ -54,19 +62,19 @@ Known limits:
 | 1 | Gate: real 4:4:4 stream with P-frames, negotiated as `f400xx` | Done on macOS; packet loss open |
 | 2 | Colour test pattern with pass limits | Method below; not in CI |
 | 3 | Scope: 8-bit SDR, opt-in, exclusive with HDR | Done |
-| 4 | One chroma type through capture and encoder | macOS done |
+| 4 | One chroma type through capture and encoder | macOS done; Windows written |
 | 5 | Browser check: receive list plus a real decode | Receive list done; sample decode open |
 | 6 | Offer: prefer `f400`, raise level, send `chroma444` | Done |
 | 7 | SDP selection and answer for `f400` | Done, shared by all hosts |
-| 8 | Host reports the capability; old and new versions still connect | macOS done |
-| 9 | Windows: colour conversion without averaging (`DesktopColor.cpp`, `Desktop.cpp`) | Open |
-| 10 | Windows capture paths: DXGI, window capture, GDI, lock screen | Open |
-| 11 | Windows NVENC backend, `nvEncodeAPI64.dll` from System32 only | Open |
-| 12 | NVENC: `chromaFormatIDC = 3`, High 4:4:4, CAVLC, no B-frames, BT.709 tags | Open |
-| 13 | Encoder selection by real capability; AMD, Intel and old GPUs stay 4:2:0 | Open |
-| 14 | Windows memory layout: the 4:2:0 size `height * 3 / 2` is fixed today | Open |
+| 8 | Host reports the capability; old and new versions still connect | macOS done; Windows written |
+| 9 | Windows: colour conversion without averaging (`DesktopColor.cpp`, `Desktop.cpp`) | Written |
+| 10 | Windows capture paths: DXGI, window capture, GDI, lock screen | Shared conversion; software GDI falls back; not run |
+| 11 | Windows NVENC backend, `nvEncodeAPI64.dll` from System32 only | Written |
+| 12 | NVENC: `chromaFormatIDC = 3`, High 4:4:4, CAVLC, no B-frames, BT.709 tags | Written |
+| 13 | Encoder selection by real capability; AMD, Intel and old GPUs stay 4:2:0 | Written |
+| 14 | Windows memory layout: the 4:2:0 size `height * 3 / 2` is fixed today | Not needed: AYUV stays on the GPU |
 | 15 | Bitrate, level and frame rate rules | macOS done; low-bandwidth order open |
-| 16 | Fallback during a session | Encoder creation done; runaway detection open |
+| 16 | Fallback during a session | Encoder creation done, Windows also on encode errors; runaway detection open |
 | 17 | User interface | URL parameter and HUD done; settings switch open |
 | 18 | Linux: NVENC (`tr_encoder_nvenc.c` sets `chromaFormatIDC = 1`), then VA-API | Open |
 | 19 | macOS host | Done, within the limits above |
@@ -84,4 +92,4 @@ ffmpeg `h264_nvenc`, 1-pixel red/blue columns, 2560x1440, 1200 frames, driver 61
 
 This is throughput, not per-frame latency. WebRTC transport from Windows and packet loss are still open. Chrome 159 on Windows lists H.264 4:4:4 for receiving but reports software decoding only.
 
-Order for Windows: 11, 12, 9, 14, 13, 8, then 10 and 16. NVENC can take ARGB directly, which would avoid most of item 9, but its colour matrix must be measured against the BT.709 tags first.
+"Written" means the code is on this branch and still has to pass a Windows build and the test on real hardware. The 30 fps cap above 6.2 MP comes from the Mac encoder; it can be raised for Windows once `test_chroma444` has measured 2160p.

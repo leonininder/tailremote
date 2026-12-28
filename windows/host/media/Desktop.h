@@ -75,7 +75,7 @@ public:
 
 private:
     friend struct DesktopTestAccess;
-    Desktop() = default;
+    Desktop();
     static bool findOutputOnAnyHardwareAdapter(IDXGIFactory1* factory, const wchar_t* deviceName, LUID skipLuid,
                                               ComPtr<IDXGIAdapter1>& adapterOut, ComPtr<IDXGIOutput1>& outputOut);
     static float querySdrWhiteScale(const std::wstring& gdiDeviceName);
