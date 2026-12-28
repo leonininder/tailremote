@@ -2,7 +2,7 @@
 
 繁體中文測試步驟: [i18n/chroma-444-windows-nvidia-test.zh-TW.md](i18n/chroma-444-windows-nvidia-test.zh-TW.md)
 
-4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS host to Chrome works. The Windows host with an NVIDIA GPU is written but has not been compiled or run on Windows yet.** Linux hosts are planned below.
+4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS host to Chrome works. The Windows host with an NVIDIA GPU is written, passes the unit tests in CI, and its encoder keeps colour on an RTX 5080 (9.4 ms per 2160p frame) and an RTX 4070 Ti (9.9 ms). A complete session (capture, network, viewer) has not been tested yet.** Linux hosts are planned below.
 
 ## Use
 
@@ -92,4 +92,4 @@ ffmpeg `h264_nvenc`, 1-pixel red/blue columns, 2560x1440, 1200 frames, driver 61
 
 This is throughput, not per-frame latency. WebRTC transport from Windows and packet loss are still open. Chrome 159 on Windows lists H.264 4:4:4 for receiving but reports software decoding only.
 
-"Written" means the code is on this branch and still has to pass a Windows build and the test on real hardware. The 30 fps cap above 6.2 MP comes from the Mac encoder; it can be raised for Windows once `test_chroma444` has measured 2160p.
+"Written" means the code is on this branch and still has to pass a complete session on real hardware. The 30 fps cap above 6.2 MP comes from the Mac encoder; the measured NVENC times leave room for 60 fps on those two cards, but the cap is unchanged until a complete session is tested.

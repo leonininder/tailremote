@@ -2,13 +2,15 @@
 
 規劃與已測結果：[../chroma-444.md](../chroma-444.md)
 
-**先知道：Windows 主機端的 4:4:4 已寫好，但還沒在 Windows 上編譯或執行過。** 先做測試 C；它不需要另一台電腦也能完成前三步。
+**先知道：Windows 主機端已能編譯，編碼在 RTX 5080 和 RTX 4070 Ti 上通過（4K 每格 9.4 與 9.9 ms），但完整連線還沒測過。** 測試 C 從第 4 步接著做。
 
 - **測試 A**：Windows 電腦當「檢視端」，連到已裝本分支版本的 Mac。
 - **測試 C**：Windows 電腦當「主機端」，用本分支的程式送出 4:4:4。
 - **測試 B**：確認這張 NVIDIA 顯示卡能編出正確的 4:4:4。**RTX 4070 Ti 與 RTX 5080 已通過**，數據見規劃文件。
 
 ## 測試 C：Windows 主機端送出 4:4:4
+
+**開始前：Windows 必須登入在實體螢幕上，不能是遠端桌面（RDP）的工作階段。** RDP 中斷後，TailRemote 會顯示「The host is locked」，螢幕名稱可能是 `WinDisc`；RDP 連線中時，螢幕不是接在 NVIDIA 卡上的那一個，不能用來測 4:4:4。在電腦前登入，或在 TailRemote 面板開啟「Remote unlock」（需管理員同意），再從瀏覽器解鎖。
 
 需要 Git、CMake 3.24 以上、Visual Studio 2022 C++ Build Tools（含 Windows SDK）。在 PowerShell 逐行執行：
 
@@ -126,4 +128,4 @@ Format-Hex px.rgb
 
 請記下顯示卡型號、驅動版本、Chrome 版本，以及 A、B 的結果。
 
-已驗證範圍：測試 B 的圖樣、檢查指令與判定標準已在 Mac 用 `libx264` 試過，能分辨 4:4:4 與 4:2:0。`h264_nvenc` 那一行已在 RTX 4070 Ti 與 RTX 5080 上跑過。測試 A、C 還沒做；測試 C 的指令依建置腳本寫成，尚未在 Windows 執行過。
+已驗證範圍：測試 B 的圖樣、檢查指令與判定標準已在 Mac 用 `libx264` 試過，能分辨 4:4:4 與 4:2:0。`h264_nvenc` 那一行已在 RTX 4070 Ti 與 RTX 5080 上跑過。測試 A 還沒做；測試 C 第 1 到 3 步已在 Windows 做過，第 4 步之後還沒做。
