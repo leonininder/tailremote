@@ -122,4 +122,4 @@ The built-in updater installs the **official** build, which does not contain thi
 git fetch origin main && git merge origin/main
 ```
 
-Here `origin` is `LewisOrton/tailremote`.
+Here `origin` is `LewisOrton/tailremote`. On the Mac set `ESBUILD_VERSION=0.28.2` when building: without it a missing esbuild is skipped silently and the web files stay unbundled.

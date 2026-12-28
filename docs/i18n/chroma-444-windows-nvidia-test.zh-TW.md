@@ -143,4 +143,4 @@ Format-Hex px.rgb
    ```
 
 2. 把這四個檔的版本號改成新版本：`windows/CMakeLists.txt`、`windows/build.ps1`、`windows/release.ps1`、`macos/Packaging/Info.plist`。
-3. 推送後，在 GitHub Actions 手動執行「Build Windows (Unsigned)」，通過後下載安裝檔安裝。Mac 執行 `./macos/install.sh`。
+3. 推送後，在 GitHub Actions 手動執行「Build Windows (Unsigned)」，通過後下載安裝檔安裝。Mac 先安裝 esbuild 0.28.2 與 terser 5.44.1，再執行 `ESBUILD_VERSION=0.28.2 ./macos/install.sh`；不指定版本時，缺少 esbuild 只會略過網頁合併，不會報錯。Mac 換裝後要重新授權螢幕錄製與輔助使用。
