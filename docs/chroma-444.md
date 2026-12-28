@@ -25,14 +25,12 @@ Two VideoToolbox behaviours to know:
 
 ## Measured (M3 Pro, macOS 27.3, Chrome 159, same machine)
 
-Real screen capture, 3024x1964, 1-pixel red/blue columns, one run of 4:2:0 and two of 4:4:4:
+Real screen capture, 3024x1964, 1-pixel red/blue columns, final code, one run of 4:2:0 and two of 4:4:4:
 
 | | Decoded pixels | fps | Decode |
 |---|---|---|---|
-| Default (HEVC 4:2:0) | `255,3,0` `178,0,0` (blue lost) | 51 | 2.8 ms |
-| `?chroma=444` | `254,0,0` `4,1,255` | 60 | 4-4.5 ms |
-
-The real-capture run used a build without the frame rate cap and without the `DataRateLimits` change; both were then tested with the generated pictures below.
+| Default (HEVC 4:2:0) | `252,0,0` `180,0,0` (blue lost) | 60 | 2.8 ms |
+| `?chroma=444` | `255,0,0` `1,1,255` | 60 | 3.4-4.3 ms |
 
 Generated coloured text, 2560x1440 at 60 fps, through the real encoder, tailrtc and Chrome:
 
