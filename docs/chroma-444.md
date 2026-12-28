@@ -72,4 +72,16 @@ Known limits:
 | 19 | macOS host | Done, within the limits above |
 | 20 | Tests, SDP fuzzing, latency and quality measurements | Unit tests done; rest open |
 
-Order for Windows: run test B of the test guide first. Continue with 11, 12, 9, 14, 13, 8, then 10 and 16 only if it passes. NVENC can take ARGB directly, which would avoid most of item 9, but its colour matrix must be measured against the BT.709 tags first.
+### NVENC gate: passed
+
+ffmpeg `h264_nvenc`, 1-pixel red/blue columns, 2560x1440, 1200 frames, driver 617.42:
+
+| | RTX 4070 Ti | RTX 5080 (98-99% busy with other work) | 4:2:0 control (4070 Ti) |
+|---|---|---|---|
+| Stream | High 4:4:4 Predictive, yuv444p | same | High, yuv420p |
+| Colour | kept | kept | merged into purple |
+| Speed | 3.83x real time | 3.47x | 3.89x |
+
+This is throughput, not per-frame latency. WebRTC transport from Windows and packet loss are still open. Chrome 159 on Windows lists H.264 4:4:4 for receiving but reports software decoding only.
+
+Order for Windows: 11, 12, 9, 14, 13, 8, then 10 and 16. NVENC can take ARGB directly, which would avoid most of item 9, but its colour matrix must be measured against the BT.709 tags first.
