@@ -1,4 +1,4 @@
-import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, shouldPreferHdr, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
+import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, receiverVideoCodecs, shouldPrefer444, shouldPreferHdr, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 import { api, getClientId } from './api.js';
 import { resolveOfferMaxSize } from './display-mode.js';
 import { t } from './i18n.js';
@@ -210,18 +210,18 @@ export function initSession({
   }
 
   const viewerHdr = window.matchMedia?.('(dynamic-range: high)');
-  const localCodecs = typeof RTCRtpReceiver !== 'undefined'
-    ? RTCRtpReceiver.getCapabilities?.('video')?.codecs || [] : [];
+  const localCodecs = receiverVideoCodecs();
   let main10 = hasMain10HEVC(localCodecs);
   function videoPreferences() {
     const prefs = getPrefs();
     const display = getDisplay();
     const host = getHost();
     if (!prefs || !display || !host) return null;
-    const effectiveCodec = hevcAutoFallback && prefs.codec === 'auto' ? 'H264' : prefs.codec;
-    const preferHdr = shouldPreferHdr(prefs.dataSaver, display, host.codecs,
+    const prefer444 = shouldPrefer444(prefs, host, localCodecs);
+    const effectiveCodec = prefer444 || (hevcAutoFallback && prefs.codec === 'auto') ? 'H264' : prefs.codec;
+    const preferHdr = !prefer444 && shouldPreferHdr(prefs.dataSaver, display, host.codecs,
       effectiveCodec, viewerHdr?.matches, main10);
-    return { effectiveCodec, preferHdr };
+    return { effectiveCodec, preferHdr, prefer444 };
   }
 
   function hdrChanged() {
@@ -281,7 +281,7 @@ export function initSession({
     try {
       const preferences = videoPreferences();
       if (!preferences) return;
-      const { effectiveCodec, preferHdr } = preferences;
+      const { effectiveCodec, preferHdr, prefer444 } = preferences;
       const pc = new RTCPeerConnection({ iceServers: [] });
       const channel = pc.createDataChannel('input');
       channel.binaryType = 'arraybuffer';
@@ -577,10 +577,10 @@ export function initSession({
         await supportsEfficientHEVC(host.codecs, localCodecs, streamGeometry, requestFps);
       const preferred = codecName(preferHdr ? 'H265' : (effectiveCodec === 'auto' ? (autoHEVC ? 'H265' : 'H264') : effectiveCodec));
       if (localCodecs.length && transceiver.setCodecPreferences) {
-        transceiver.setCodecPreferences(sortVideoCodecs(localCodecs, preferred, autoHEVC, preferHdr));
+        transceiver.setCodecPreferences(sortVideoCodecs(localCodecs, preferred, autoHEVC, preferHdr, prefer444));
       }
       if (prefs.audio) pc.addTransceiver('audio', { direction: 'recvonly' });
-      const offerMeta = await setViewerOffer(pc, streamGeometry, offerFps, effectiveCodec, preferHdr, requestFps);
+      const offerMeta = await setViewerOffer(pc, streamGeometry, offerFps, effectiveCodec, preferHdr, requestFps, prefer444);
       // The browser connects to the private UDP candidate in the host answer.
       if (generation !== version) return;
       session.preferHdr = Boolean(offerMeta.hdr);
@@ -598,8 +598,10 @@ export function initSession({
         showCursor: false,
         clientId: getClientId(),
       };
+      if (offerMeta.chroma444) request.chroma444 = true;
       if (prefs.dataSaver) request.maxBitrateMbps = 3;
-      if (prefs.codec !== 'auto') request.codec = prefs.codec;
+      if (prefer444) request.codec = 'H264';
+      else if (prefs.codec !== 'auto') request.codec = prefs.codec;
       if (offerMeta.hdr && !prefs.dataSaver) {
         request.hdr = true;
         if (prefs.codec === 'auto') request.preferredCodec = 'H265';

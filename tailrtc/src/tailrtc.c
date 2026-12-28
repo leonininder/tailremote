@@ -416,6 +416,14 @@ void tailrtc_set_prefer_h265_main10(tailrtc_t *rtc, int enabled)
     rtc->prefer_h265_main10 = enabled ? 1 : 0;
 }
 
+void tailrtc_set_prefer_h264_high444(tailrtc_t *rtc, int enabled)
+{
+    if (!rtc) {
+        return;
+    }
+    rtc->prefer_h264_high444 = enabled ? 1 : 0;
+}
+
 void tailrtc_set_tailscale_only(tailrtc_t *rtc, int enabled)
 {
     if (!rtc) {
@@ -503,6 +511,8 @@ int tailrtc_handle_offer(tailrtc_t *rtc,
     if (rtc->prefer_h265_main10 && pref &&
         (strcasecmp(pref, "H265") == 0 || strcasecmp(pref, "HEVC") == 0)) {
         pref = "H265-MAIN10";
+    } else if (rtc->prefer_h264_high444 && pref && strcasecmp(pref, "H264") == 0) {
+        pref = "H264-HIGH444";
     }
     if (tailrtc_sdp_parse_offer_ex(offer_sdp, pref, &rtc->offer) != 0) {
         return -3;
@@ -661,7 +671,7 @@ int tailrtc_renegotiate_offer(tailrtc_t *rtc,
     const char *pref = rtc->offer.has_video
         ? (rtc->offer.video_codec == TAILRTC_CODEC_H265
             ? (rtc->offer.h265_profile_id == 2 ? "H265-MAIN10" : "H265")
-            : "H264")
+            : (strncasecmp(rtc->offer.h264_profile_level_id, "f400", 4) == 0 ? "H264-HIGH444" : "H264"))
         : (rtc->preferred_codec[0] ? rtc->preferred_codec : NULL);
     tailrtc_sdp_offer_t new_offer;
     if (tailrtc_sdp_parse_offer_ex(offer_sdp, pref, &new_offer) != 0) {

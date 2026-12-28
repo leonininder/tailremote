@@ -1,5 +1,5 @@
 import { api, readStorage, writeStorage } from './api.js';
-import { setAudioOffer } from './codec.js';
+import { chroma444FrameRate, receiverVideoCodecs, setAudioOffer, shouldPrefer444 } from './codec.js';
 import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
@@ -54,6 +54,7 @@ function startViewer() {
   initLanguage();
   const codecQuery = new URLSearchParams(location.search).get('codec')?.toLowerCase();
   const debugCodec = codecQuery === 'h264' ? 'H264' : codecQuery === 'h265' ? 'H265' : 'auto';
+  const chroma444Query = new URLSearchParams(location.search).get('chroma') === '444';
   document.body.classList.add('view-mode');
   const video = $('screen');
   const touchViewer =
@@ -99,10 +100,14 @@ function startViewer() {
     const rawHost = Number(display?.refreshRate) || 60;
     return rawHost >= 110 ? 120 : rawHost >= 82 ? 90 : 60;
   }
+  function maxStreamFps(p = prefs) {
+    return display && shouldPrefer444(p, host, receiverVideoCodecs())
+      ? Math.min(hostRefreshTier(), chroma444FrameRate(display)) : hostRefreshTier();
+  }
   function streamMode(p = prefs) {
     const dataSaver = Boolean(p?.dataSaver);
     return {
-      fps: dataSaver ? 30 : Math.min(hostRefreshTier(), viewerHz),
+      fps: dataSaver ? 30 : Math.min(maxStreamFps(p), viewerHz),
       maxBitrateMbps: dataSaver ? 3 : null,
     };
   }
@@ -132,7 +137,7 @@ function startViewer() {
   const prefKey = () => 'tailremote.display.' + display.id;
   function save() {
     if (!display || !prefs) return;
-    writeStorage('localStorage', prefKey(), JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([key]) => key !== 'codec'))));
+    writeStorage('localStorage', prefKey(), JSON.stringify(Object.fromEntries(Object.entries(prefs).filter(([key]) => key !== 'codec' && key !== 'chroma444'))));
   }
   const setLabel = (id, text) => {
     const el = $(id);
@@ -397,6 +402,7 @@ function startViewer() {
       prefs.dataSaver = Boolean(prefs.dataSaver);
     }
     prefs.codec = debugCodec;
+    prefs.chroma444 = chroma444Query;
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
@@ -497,7 +503,7 @@ function startViewer() {
   }
 
   session = initSession({
-    getOfferFps: () => Math.min(hostRefreshTier(), viewerHzPending ? 120 : viewerHz),
+    getOfferFps: () => Math.min(maxStreamFps(), viewerHzPending ? 120 : viewerHz),
     touchViewer,
     getHost,
     getDisplay,
@@ -549,6 +555,7 @@ function startViewer() {
     if (overlay.hostUpdating || !display || !prefs) return;
     session.resetStartupRecovery();
     session.resetHevcAutoFallback();
+    prefs.chroma444 = false;
     prefs.codec = 'H264';
     save();
     refreshBadges();

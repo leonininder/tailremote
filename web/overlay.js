@@ -420,6 +420,7 @@ export function initOverlay({
               if (generation !== hudGeneration || getCurrent() !== curSession) return;
               if (rec.framesEncoded === 0) hudPathFetchedAt = 0;
               curSession.hdr = rec.hdr === true;
+              curSession.chroma444 = rec.chroma444 === true;
               hudPath = rec.networkPath || '';
               setRevealRelayState(hudPath);
             })
@@ -506,7 +507,7 @@ export function initOverlay({
             : null;
         const name = codec?.mimeType?.split('/')[1]?.toUpperCase();
         const parts = [
-          /^(H\.?265|HEVC)$/.test(name) ? (curSession.hdr ? 'H.265 HDR' : 'H.265') : name,
+          /^(H\.?265|HEVC)$/.test(name) ? (curSession.hdr ? 'H.265 HDR' : 'H.265') : (name && curSession.chroma444 ? name + ' 4:4:4' : name),
           fps !== null ? fps + ' fps' : null,
           rtt !== null ? rtt + ' ms' : null,
           relayLabel,

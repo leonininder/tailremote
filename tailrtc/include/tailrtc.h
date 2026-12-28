@@ -104,6 +104,9 @@ void tailrtc_set_preferred_codec(tailrtc_t *rtc, const char *codec);
  */
 void tailrtc_set_prefer_h265_main10(tailrtc_t *rtc, int enabled);
 
+/** Prefers an offered H.264 High 4:4:4 Predictive (f400xx) payload when the preferred codec is H264. */
+void tailrtc_set_prefer_h264_high444(tailrtc_t *rtc, int enabled);
+
 /*
  * Enables (1) or disables (0) strict Tailscale-only ICE/UDP enforcement
  * (100.64.0.0/10 and fd7a:115c:a1e0::/48) before calling tailrtc_handle_offer().

@@ -145,6 +145,9 @@ final class TailRTCSession: @unchecked Sendable {
     var vtHeight: Int32 = 0
     var vtColor: MediaColor = .standard
     @MainActor private(set) var hdrNegotiated = false
+    @MainActor private(set) var chroma444Negotiated = false
+    /// Set from the SPS of the running stream, not from what was requested.
+    var streamIsChroma444 = false
     var targetFps: Int = 30
     var lastEncodeTimestampNs: Int64 = 0
     var lastVTPtsNs: Int64 = 0
@@ -500,6 +503,8 @@ final class TailRTCSession: @unchecked Sendable {
 
         tailrtc_set_preferred_codec(rtc, wantHEVC ? "H265" : "H264")
         tailrtc_set_prefer_h265_main10(rtc, options.hdr && wantHEVC ? 1 : 0)
+        let wantChroma444 = options.chroma444 && !wantHEVC && !options.hdr
+        tailrtc_set_prefer_h264_high444(rtc, wantChroma444 ? 1 : 0)
         tailrtc_set_tailscale_only(rtc, options.direct ? 0 : 1)
         if let fixedBps {
             tailrtc_set_bitrate_limits(rtc, UInt32(fixedBps), UInt32(fixedBps))
@@ -540,7 +545,8 @@ final class TailRTCSession: @unchecked Sendable {
                 }
             }
             (resolvedProfile, limits) = Self.resolveH264ProfileAndLimits(profileID)
-            encName = "VideoToolbox Low Latency"
+            chroma444Negotiated = wantChroma444 && profileID.hasPrefix("f400")
+            encName = chroma444Negotiated ? "VideoToolbox H.264 4:4:4" : "VideoToolbox Low Latency"
         }
 
         stateLock.withLock { state in
@@ -714,6 +720,7 @@ final class TailRTCSession: @unchecked Sendable {
             "encoderImplementation": encSnap.name,
             "powerEfficientEncoder": true,
             "hdr": encodeLock.withLock { vtEncoder != nil && vtColor == .hdr10 },
+            "chroma444": statsLock.withLock { _ in streamIsChroma444 },
             "framesPerSecond": encSnap.fps,
             "frameWidth": encSnap.width,
             "frameHeight": encSnap.height,

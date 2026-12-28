@@ -2,22 +2,31 @@ import AppKit
 import ScreenCaptureKit
 import VideoToolbox
 
-enum MediaColor: Equatable {
-    case standard, displayP3, hdr10
+struct MediaColor: Equatable {
+    enum Gamut { case standard, displayP3, hdr10 }
+
+    static let standard = MediaColor(gamut: .standard)
+    static let displayP3 = MediaColor(gamut: .displayP3)
+    static let hdr10 = MediaColor(gamut: .hdr10)
+
+    var gamut: Gamut
+    /// Capture BGRA so the encoder, not ScreenCaptureKit, produces full-resolution chroma.
+    var chroma444 = false
 
     var pixelFormat: OSType {
-        self == .hdr10 ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        if chroma444 { return kCVPixelFormatType_32BGRA }
+        return self == .hdr10 ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
             : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     }
     var colorSpace: CFString {
-        switch self {
+        switch gamut {
         case .standard: return CGColorSpace.sRGB
         case .displayP3: return CGColorSpace.displayP3
         case .hdr10: return CGColorSpace.itur_2100_PQ
         }
     }
     var primaries: CFString {
-        switch self {
+        switch gamut {
         case .standard: return kCVImageBufferColorPrimaries_ITU_R_709_2
         case .displayP3: return kCVImageBufferColorPrimaries_P3_D65
         case .hdr10: return kCVImageBufferColorPrimaries_ITU_R_2020
@@ -45,14 +54,21 @@ enum MediaColor: Equatable {
     }
 
     @MainActor
-    static func capture(displayID: CGDirectDisplayID, hdr: Bool) -> MediaColor {
+    static func capture(displayID: CGDirectDisplayID, hdr: Bool, chroma444: Bool = false) -> MediaColor {
         if hdr && supportsHDR(displayID) { return .hdr10 }
-        return CGDisplayCopyColorSpace(displayID).isWideGamutRGB ? .displayP3 : .standard
+        return MediaColor(gamut: CGDisplayCopyColorSpace(displayID).isWideGamutRGB ? .displayP3 : .standard,
+                          chroma444: chroma444)
+    }
+
+    init(gamut: Gamut, chroma444: Bool = false) {
+        self.gamut = gamut
+        self.chroma444 = chroma444 && gamut != .hdr10
     }
 
     init(configuration: SCStreamConfiguration) {
         self = configuration.pixelFormat == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-            ? .hdr10 : (configuration.colorSpaceName == CGColorSpace.displayP3 ? .displayP3 : .standard)
+            ? .hdr10 : MediaColor(gamut: configuration.colorSpaceName == CGColorSpace.displayP3 ? .displayP3 : .standard,
+                                  chroma444: configuration.pixelFormat == kCVPixelFormatType_32BGRA)
     }
 
     func apply(to config: SCStreamConfiguration) {

@@ -51,11 +51,15 @@ typedef struct sdp_pt_entry_s {
     int fb_transport_cc;
 } sdp_pt_entry_t;
 
-static int score_h264_entry(const sdp_pt_entry_t *e)
+static int score_h264_entry(const sdp_pt_entry_t *e, int prefer_high444)
 {
     int score = 0;
     if (e->packetization_mode == 1) {
         score += 1000;
+    }
+    /* High 4:4:4 Predictive (f400xx) only wins when the host asked for it. */
+    if (prefer_high444 && strncasecmp(e->profile_level_id, "f400", 4) == 0) {
+        score += 800;
     }
     /* Prefer High / Constrained High (6400xx / 640cxx) > Main (4d00xx) > Constrained Baseline (42e0xx) > Baseline */
     if (strncasecmp(e->profile_level_id, "6400", 4) == 0 ||
@@ -610,6 +614,7 @@ int tailrtc_sdp_parse_offer_ex(const char *sdp, const char *preferred_codec, tai
     }
 
     int prefer_main10 = 0;
+    int prefer_high444 = 0;
     int want_h265 = 0;
     if (preferred_codec) {
         if (str_eq_ci(preferred_codec, "H265-MAIN10") || str_eq_ci(preferred_codec, "HEVC-MAIN10")) {
@@ -617,6 +622,8 @@ int tailrtc_sdp_parse_offer_ex(const char *sdp, const char *preferred_codec, tai
             want_h265 = 1;
         } else if (str_eq_ci(preferred_codec, "H265") || str_eq_ci(preferred_codec, "HEVC")) {
             want_h265 = 1;
+        } else if (str_eq_ci(preferred_codec, "H264-HIGH444")) {
+            prefer_high444 = 1;
         }
     }
 
@@ -628,7 +635,7 @@ int tailrtc_sdp_parse_offer_ex(const char *sdp, const char *preferred_codec, tai
 
     for (int pt = 0; pt < 128; pt++) {
         if (pt_table[pt].is_h264 && pt_table[pt].packetization_mode == 1) {
-            int s = score_h264_entry(&pt_table[pt]);
+            int s = score_h264_entry(&pt_table[pt], prefer_high444);
             if (best_h264_pt < 0 || s > best_h264_score) {
                 best_h264_score = s;
                 best_h264_pt = pt;

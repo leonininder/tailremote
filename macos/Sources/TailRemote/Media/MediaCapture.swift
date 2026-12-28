@@ -318,7 +318,8 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: displayID)
-        let color = MediaColor.capture(displayID: displayID, hdr: transport.hdrNegotiated)
+        let color = MediaColor.capture(displayID: displayID, hdr: transport.hdrNegotiated,
+                                       chroma444: transport.chroma444Negotiated)
         let config = SCStreamConfiguration()
         nativePixelSize = (pixelWidth, pixelHeight)
         applyFittedSize(to: config)
@@ -422,7 +423,8 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: displayID)
-        let color = MediaColor.capture(displayID: displayID, hdr: transport.hdrNegotiated)
+        let color = MediaColor.capture(displayID: displayID, hdr: transport.hdrNegotiated,
+                                       chroma444: transport.chroma444Negotiated)
         let previousColor = MediaColor(configuration: config)
         let gamutChanged = color != previousColor
         transport.advanceVideoEncoderGeneration()
@@ -481,7 +483,8 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: newDisplayID)
-        let color = MediaColor.capture(displayID: newDisplayID, hdr: transport.hdrNegotiated)
+        let color = MediaColor.capture(displayID: newDisplayID, hdr: transport.hdrNegotiated,
+                                       chroma444: transport.chroma444Negotiated)
         let prevDisplayID = self.displayID
         let prevNativeSize = self.nativePixelSize
         let prevFps = self.fps

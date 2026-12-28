@@ -96,10 +96,33 @@ extension TailRTCSession {
             }
         case "64":
             vtProfile = levelIdc > 0x34 ? kVTProfileLevel_H264_High_AutoLevel : matched.profile
+        case "f4":
+            vtProfile = high444Profile
         default:
             vtProfile = kVTProfileLevel_H264_Baseline_AutoLevel
         }
         return (vtProfile, limits)
+    }
+
+    /// `kVTProfileLevel_H264_High444Predictive_AutoLevel` is exported by VideoToolbox but absent from its headers.
+    static let high444Profile = "H264_High444Predictive_AutoLevel" as CFString
+
+    /// Hardware H.264 4:4:4 encoding, probed once with a throwaway session.
+    static let supportsChroma444: Bool = {
+        var session: VTCompressionSession?
+        let spec: [CFString: Any] = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true]
+        guard VTCompressionSessionCreate(
+            allocator: nil, width: 1280, height: 720, codecType: kCMVideoCodecType_H264,
+            encoderSpecification: spec as CFDictionary, imageBufferAttributes: nil, compressedDataAllocator: nil,
+            outputCallback: nil, refcon: nil, compressionSessionOut: &session
+        ) == noErr, let session else { return false }
+        defer { VTCompressionSessionInvalidate(session) }
+        return VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: high444Profile) == noErr
+    }()
+
+    /// True for an SPS of High 4:4:4 Predictive with sps_id 0 and chroma_format_idc 3 (bits `1 00100`).
+    static func spsIsChroma444(_ sps: UnsafeBufferPointer<UInt8>) -> Bool {
+        sps.count > 4 && sps[0] & 0x1F == 7 && sps[1] == 0xF4 && sps[4] & 0xFC == 0x90
     }
 
     private func applyBitrateProperties(
@@ -110,6 +133,7 @@ extension TailRTCSession {
         isKeyFrame: Bool = false,
         pixels: Int = 0,
         lowLatency: Bool,
+        chroma444: Bool,
         dataRateLimitBps: Int? = nil
     ) {
         let effectiveBps: Int
@@ -137,7 +161,9 @@ extension TailRTCSession {
             key: kVTCompressionPropertyKey_AverageBitRate,
             value: NSNumber(value: clamped)
         )
-        if !lowLatency {
+        // DataRateLimits makes the 4:4:4 encoder run away to 40-80 Mbps of broken picture on
+        // high-contrast chroma after a few forced key frames; without it that is rare.
+        if !lowLatency && !chroma444 {
             let windowSec = 0.5
             let burstMultiplier = isSettle ? 2.0 : 1.50
             let limitBps = max(300_000, dataRateLimitBps ?? clamped)
@@ -189,7 +215,8 @@ extension TailRTCSession {
 
         let codecType: CMVideoCodecType = isHEVC ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
         let is4K = Int(width) * Int(height) > 2560 * 1440
-        let useLowLatencyRateControl = !isHEVC
+        // Low-latency rate control accepts the 4:4:4 profile but silently emits 4:2:0.
+        let useLowLatencyRateControl = !isHEVC && !color.chroma444
         let lowLatencySpec: [CFString: Any] = [
             kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true,
             kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true
@@ -254,6 +281,31 @@ extension TailRTCSession {
                 compressionSessionOut: &newSession
             )
         }
+        var sessionProfile = color == .hdr10 ? kVTProfileLevel_HEVC_Main10_AutoLevel : profileLevel
+        if color.chroma444 {
+            let accepted = status == noErr && newSession.map {
+                VTSessionSetProperty($0, key: kVTCompressionPropertyKey_ProfileLevel, value: sessionProfile) == noErr
+            } == true
+            if !accepted {
+                // Same payload type, ordinary High 4:2:0: every High 4:4:4 decoder accepts it.
+                if let rejected = newSession { VTCompressionSessionInvalidate(rejected) }
+                newSession = nil
+                sessionProfile = kVTProfileLevel_H264_High_AutoLevel
+                lowLatencyRateControl = true
+                status = VTCompressionSessionCreate(
+                    allocator: nil,
+                    width: width,
+                    height: height,
+                    codecType: codecType,
+                    encoderSpecification: lowLatencySpec as CFDictionary,
+                    imageBufferAttributes: attrs as CFDictionary,
+                    compressedDataAllocator: nil,
+                    outputCallback: tailrtcVTOutputCallback,
+                    refcon: refcon,
+                    compressionSessionOut: &newSession
+                )
+            }
+        }
         guard status == noErr, let created = newSession else {
             encBox.detach()
             encBoxRef.release()
@@ -264,7 +316,7 @@ extension TailRTCSession {
         let coreProps: [(CFString, CFTypeRef)] = [
             (kVTCompressionPropertyKey_RealTime, kCFBooleanTrue),
             (kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse),
-            (kVTCompressionPropertyKey_ProfileLevel, color == .hdr10 ? kVTProfileLevel_HEVC_Main10_AutoLevel : profileLevel),
+            (kVTCompressionPropertyKey_ProfileLevel, sessionProfile),
             (kVTCompressionPropertyKey_ColorPrimaries, color.primaries),
             (kVTCompressionPropertyKey_TransferFunction, color.transfer),
             (kVTCompressionPropertyKey_YCbCrMatrix, color.matrix),
@@ -283,6 +335,7 @@ extension TailRTCSession {
             bps: initBps,
             isFixed: initFixed,
             lowLatency: lowLatencyRateControl,
+            chroma444: color.chroma444,
             dataRateLimitBps: initFixed ? nil : max(initCapBps, 50_000_000)
         )
 
@@ -344,8 +397,10 @@ extension TailRTCSession {
 
     private static func pixelColor(_ buffer: CVPixelBuffer) -> MediaColor {
         if CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange { return .hdr10 }
-        guard let raw = CVBufferCopyAttachment(buffer, kCVImageBufferColorPrimariesKey, nil) else { return .standard }
-        return CFEqual(raw, kCVImageBufferColorPrimaries_P3_D65) ? .displayP3 : .standard
+        let chroma444 = CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA
+        let primaries = CVBufferCopyAttachment(buffer, kCVImageBufferColorPrimariesKey, nil)
+        let isP3 = primaries.map { CFEqual($0, kCVImageBufferColorPrimaries_P3_D65) } == true
+        return MediaColor(gamut: isP3 ? .displayP3 : .standard, chroma444: chroma444)
     }
 
     static let hevcMaxPtsStepNs: Int64 = 500_000_000
@@ -473,7 +528,7 @@ extension TailRTCSession {
         }
 
         if let oldEncoder {
-            if isHEVC {
+            if isHEVC || !oldEncoder.isLowLatencyRateControl {
                 VTCompressionSessionCompleteFrames(oldEncoder.session, untilPresentationTimeStamp: .invalid)
             }
             oldEncoder.invalidateAndRelease()
@@ -488,7 +543,7 @@ extension TailRTCSession {
         }
         let framePixels = Int(width) * Int(height)
         if let newBps {
-            applyBitrateProperties(session, bps: newBps, isSettle: settleActive, isKeyFrame: shouldForceKF, pixels: framePixels, lowLatency: lowLatency)
+            applyBitrateProperties(session, bps: newBps, isSettle: settleActive, isKeyFrame: shouldForceKF, pixels: framePixels, lowLatency: lowLatency, chroma444: CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA)
         }
         if let expectedFpsUpdate {
             _ = VTSessionSetProperty(
@@ -615,6 +670,10 @@ extension TailRTCSession {
             frame.is_keyframe = isKeyframe ? 1 : 0
             frame.vps = vpsPtr
             frame.vps_len = vpsLen
+            if isKeyframe && !sampleIsHEVC {
+                let isChroma444 = Self.spsIsChroma444(UnsafeBufferPointer(start: spsPtr, count: spsLen))
+                statsLock.withLock { _ in streamIsChroma444 = isChroma444 }
+            }
             frame.sps = spsPtr
             frame.sps_len = spsLen
             frame.pps = ppsPtr

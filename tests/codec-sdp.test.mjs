@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasMain10HEVC, probeHEVCLevel, setAudioOffer, setViewerOffer } from '../web/codec.js';
+import { chroma444FrameRate, hasHigh444H264, hasMain10HEVC, probeHEVCLevel, setAudioOffer, setViewerOffer, shouldPrefer444, sortVideoCodecs } from '../web/codec.js';
 
 function makePc(offerSdp, failPredicate = null) {
   const calls = [];
@@ -365,4 +365,48 @@ test('setViewerOffer upgrades H264/HEVC for Maxxing fps and preserves higher fal
     assert.equal(meta.hevcLevel, 120);
     assert.match(pcHevc.calls.at(-1), /a=fmtp:35 level-id=120;tx-mode=SRST\r\n/);
   });
+});
+
+const H264_444 = { mimeType: 'video/H264', sdpFmtpLine: 'packetization-mode=1;profile-level-id=f4001f' };
+const H264_HIGH = { mimeType: 'video/H264', sdpFmtpLine: 'packetization-mode=1;profile-level-id=64001f' };
+const SDP_444 = SAMPLE_SDP.replace('SAVPF 104', 'SAVPF 104 105').replace(
+  'm=audio', 'a=rtpmap:105 H264/90000\r\na=fmtp:105 packetization-mode=1;profile-level-id=f4001f\r\nm=audio');
+
+test('H.264 4:4:4 is detected and preferred only on request', () => {
+  assert.equal(hasHigh444H264([H264_HIGH]), false);
+  assert.equal(hasHigh444H264([H264_HIGH, H264_444]), true);
+  assert.equal(sortVideoCodecs([H264_444, H264_HIGH], 'H264', false)[0], H264_HIGH);
+  assert.equal(sortVideoCodecs([H264_HIGH, H264_444], 'H264', false, false, true)[0], H264_444);
+});
+
+test('4:4:4 needs opt-in, host support and a receiver, and caps the frame rate', () => {
+  const on = { chroma444: true };
+  assert.equal(shouldPrefer444(on, on, [H264_444]), true);
+  assert.equal(shouldPrefer444({}, on, [H264_444]), false);
+  assert.equal(shouldPrefer444(on, {}, [H264_444]), false);
+  assert.equal(shouldPrefer444(on, on, [H264_HIGH]), false);
+  assert.equal(shouldPrefer444({ ...on, dataSaver: true }, on, [H264_444]), false);
+  assert.equal(chroma444FrameRate({ pixelWidth: 3024, pixelHeight: 1964 }), 60);
+  assert.equal(chroma444FrameRate({ pixelWidth: 3840, pixelHeight: 2160 }), 30);
+});
+
+test('setViewerOffer raises the 4:4:4 level and reports it only when native size fits', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => Object.defineProperty(globalThis, 'navigator', original));
+  let smooth = true;
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    userAgent: 'test-444', mediaCapabilities: { decodingInfo: async () => ({ supported: true, smooth }) },
+  } });
+  const display = { pixelWidth: 3024, pixelHeight: 1964 };
+  let pc = makePc(SDP_444);
+  assert.equal((await setViewerOffer(pc, display, 60, 'H264', false, 60, true)).chroma444, true);
+  assert.match(pc.calls[0], /profile-level-id=f40034/);
+
+  pc = makePc(SDP_444);
+  assert.equal((await setViewerOffer(pc, display, 60, 'H264')).chroma444, undefined);
+  assert.match(pc.calls[0], /profile-level-id=f4001f/);
+
+  smooth = false;
+  pc = makePc(SDP_444);
+  assert.equal((await setViewerOffer(pc, display, 60, 'H264', false, 60, true)).chroma444, undefined);
 });

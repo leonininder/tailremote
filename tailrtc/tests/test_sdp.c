@@ -780,6 +780,40 @@ int main(void)
         CHECK(offer.video_codec == TAILRTC_CODEC_H265 && offer.video_pt == 114 && offer.h265_profile_id == 1);
     }
 
+    {
+        const char *h264_444_offer =
+            "v=0\r\n"
+            "o=- 444 2 IN IP4 127.0.0.1\r\n"
+            "s=-\r\n"
+            "t=0 0\r\n"
+            "m=video 9 UDP/TLS/RTP/SAVPF 104 105 106 107\r\n"
+            "a=ice-ufrag:c444\r\n"
+            "a=ice-pwd:c444password123456789012\r\n"
+            "a=fingerprint:sha-256 AA:BB:CC\r\n"
+            "a=setup:actpass\r\n"
+            "a=mid:0\r\n"
+            "a=recvonly\r\n"
+            "a=rtcp-mux\r\n"
+            "a=rtpmap:104 H264/90000\r\n"
+            "a=fmtp:104 packetization-mode=1;profile-level-id=640034\r\n"
+            "a=rtpmap:105 H264/90000\r\n"
+            "a=fmtp:105 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=f40034\r\n"
+            "a=rtpmap:106 rtx/90000\r\n"
+            "a=fmtp:106 apt=105\r\n"
+            "a=rtpmap:107 H264/90000\r\n"
+            "a=fmtp:107 packetization-mode=0;profile-level-id=f40034\r\n";
+        CHECK(tailrtc_sdp_parse_offer_ex(h264_444_offer, "H264", &offer) == 0);
+        CHECK(offer.video_pt == 104);
+        CHECK(tailrtc_sdp_parse_offer_ex(h264_444_offer, "H264-HIGH444", &offer) == 0);
+        CHECK(offer.video_codec == TAILRTC_CODEC_H264 && offer.video_pt == 105 && offer.rtx_pt == 106);
+        CHECK(strcmp(offer.h264_profile_level_id, "f40034") == 0);
+        ap.offer = &offer;
+        ap.accept_audio = 0;
+        ap.accept_application = 0;
+        CHECK(tailrtc_sdp_generate_answer(&ap, answer, sizeof(answer)) == 0);
+        CHECK(strstr(answer, "profile-level-id=f40034\r\n") != NULL);
+    }
+
     CHECK(tailrtc_sdp_parse_offer(
         "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=mid:0\ra=ice-ufrag:evil\r\n"
         "a=ice-ufrag:u\r\na=ice-pwd:p\r\na=fingerprint:sha-256 AA\r\na=rtpmap:102 H264/90000\r\na=fmtp:102 packetization-mode=1\r\n", &offer) < 0);

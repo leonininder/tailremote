@@ -79,12 +79,30 @@ export function hasMain10HEVC(receiverCodecs) {
   return hasCompatibleHEVC(receiverCodecs, '2');
 }
 
+export function hasHigh444H264(receiverCodecs) {
+  return receiverCodecs.some(({ mimeType, sdpFmtpLine = '' }) => mimeType.toLowerCase() === 'video/h264' &&
+    /profile-level-id=f400/i.test(sdpFmtpLine) && sdpFmtpLine.includes('packetization-mode=1'));
+}
+
+export function shouldPrefer444(prefs, host, receiverCodecs) {
+  return prefs?.chroma444 === true && host?.chroma444 === true && !prefs.dataSaver && hasHigh444H264(receiverCodecs);
+}
+
+// Hardware 4:4:4 encoders overrun their bitrate at high frame rates; sharp text matters more than motion here.
+export function chroma444FrameRate({ pixelWidth, pixelHeight }) {
+  return pixelWidth * pixelHeight <= 6200000 ? 60 : 30;
+}
+
+export function receiverVideoCodecs() {
+  return typeof RTCRtpReceiver !== 'undefined' ? RTCRtpReceiver.getCapabilities?.('video')?.codecs || [] : [];
+}
+
 export function shouldPreferHdr(dataSaver, display, hostCodecs, effectiveCodec, viewerHdr, main10) {
   return !dataSaver && display?.hdr === true && (hostCodecs || []).includes('H265') &&
     effectiveCodec !== 'H264' && viewerHdr === true && main10 === true;
 }
 
-export function sortVideoCodecs(localCodecs, preferred, autoHEVC, preferHdr = false) {
+export function sortVideoCodecs(localCodecs, preferred, autoHEVC, preferHdr = false, prefer444 = false) {
   const priority = (c) => {
     const name = String(c.mimeType).replace(/^video\//i, '').replaceAll('.', '').toUpperCase();
     if (name !== preferred) return (autoHEVC || preferHdr) && name === 'H264' ? 2 : 3;
@@ -92,6 +110,8 @@ export function sortVideoCodecs(localCodecs, preferred, autoHEVC, preferHdr = fa
     if (preferred === 'H265' && preferHdr) {
       return /(?:^|;)\s*profile-id=2(?:$|;)/.test(fmtp) ? 0 : 1;
     }
+    if (preferred === 'H264' && prefer444 && fmtp.includes('profile-level-id=f400') &&
+        fmtp.includes('packetization-mode=1')) return -1;
     return preferred === 'H264' && fmtp.includes('profile-level-id=6400') &&
       fmtp.includes('packetization-mode=1') ? 0 : 1;
   };
@@ -306,7 +326,7 @@ export async function setAudioOffer(pc) {
   await applyOfferCandidates(pc, offer, [applyOpusStereo(offer.sdp), offer.sdp]);
 }
 
-export async function setViewerOffer(pc, display, fps, codec, preferHdr = false, fallbackFps = fps) {
+export async function setViewerOffer(pc, display, fps, codec, preferHdr = false, fallbackFps = fps, prefer444 = false) {
   const offer = await pc.createOffer();
   const normalizedCodec = String(codec || 'auto').toUpperCase();
   const wantH264 = normalizedCodec === 'AUTO' || normalizedCodec === 'H264';
@@ -316,6 +336,13 @@ export async function setViewerOffer(pc, display, fps, codec, preferHdr = false,
       ? [...offer.sdp.matchAll(/^a=rtpmap:(\d+)\s+(?:H265|HEVC)\/90000\b/gim)].map((m) => m[1])
       : []
   );
+  // Full chroma is only worth asking for if the accepted level keeps the picture at native size.
+  function offers444() {
+    const blocks = Math.ceil(display.pixelWidth / 16) * Math.ceil(display.pixelHeight / 16);
+    return [...pc.localDescription.sdp.matchAll(/^a=fmtp:.*packetization-mode=1.*profile-level-id=f400([0-9a-f]{2})/gim)]
+      .some(([, hex]) => levels.some(([level, frame, second]) => level <= parseInt(hex, 16) &&
+        blocks <= frame && blocks * fallbackFps <= second));
+  }
   function acceptedVideo() {
     let mainLevel = null;
     if (h265PTs.size) {
@@ -331,7 +358,7 @@ export async function setViewerOffer(pc, display, fps, codec, preferHdr = false,
         }
       }
     }
-    return { hdr: false, hevcLevel: mainLevel };
+    return { hdr: false, hevcLevel: mainLevel, ...(prefer444 && offers444() ? { chroma444: true } : {}) };
   }
   if ((!wantH264 && !wantH265) || !navigator.mediaCapabilities?.decodingInfo) {
     await applyOfferCandidates(pc, offer, [applyOpusStereo(offer.sdp), offer.sdp]);
@@ -363,7 +390,9 @@ export async function setViewerOffer(pc, display, fps, codec, preferHdr = false,
     };
 
     const fallbackTarget = fallbackFps < fps ? levels[targetH264Idx(fallbackFps)][0] : 0;
-    const profileIDs = new Set([...offer.sdp.matchAll(/profile-level-id=((?:42e0|4d00|4d40|640c|6400)[0-9a-f]{2})\b/gi)]
+    const profileIDs = new Set([...offer.sdp.matchAll(prefer444
+      ? /profile-level-id=((?:42e0|4d00|4d40|640c|6400|f400)[0-9a-f]{2})\b/gi
+      : /profile-level-id=((?:42e0|4d00|4d40|640c|6400)[0-9a-f]{2})\b/gi)]
       .map((m) => m[1]));
     h264Work = Promise.all([...profileIDs].map(async (id) => {
       const currentLevel = parseInt(id.slice(-2), 16);
