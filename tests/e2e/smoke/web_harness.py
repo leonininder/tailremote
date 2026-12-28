@@ -317,6 +317,15 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
             self.stream_requests.append((path, body))
             self._send_json({"ok": True, "maxSizeApplied": True})
             return
+        if path == "/api/displays" and "gpu" in body:
+            self.mode_requests.append((path, body))
+            # The driver restart gives the display a new id.
+            disp = {**self.status_state["displays"][0], "id": "win-gpu-2", "gpu": body["gpu"] or "Card A",
+                    "pixelWidth": body["width"], "pixelHeight": body["height"]}
+            self.status_state["displays"] = [disp]
+            self.status_state["virtualDisplayGpu"] = body["gpu"]
+            self._send_json(disp)
+            return
         if path.startswith("/api/displays/") and path.endswith("/mode"):
             post_gate = self.race_hooks.get("mode_post_gate")
             if post_gate is not None and not post_gate.is_set():

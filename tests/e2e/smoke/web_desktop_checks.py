@@ -757,6 +757,84 @@ def run_windows_virtual_match_screen_check(
         win_modes[:] = prev_modes
 
 
+def run_virtual_display_gpu_check(
+    cdp: Any,
+    base_url: str,
+    status_state: dict[str, Any],
+    mode_requests: list[tuple[str, dict[str, Any]]],
+    wait_until: Any,
+) -> None:
+    """Choosing a graphics card posts it with the current size, follows the new display and stays selected."""
+    prev_status = dict(status_state)
+    target_id, sid = open_cdp_target(cdp)
+    try:
+        status_state.clear()
+        status_state.update({
+            "name": "win-gpu-host", "platform": "windows", "codecs": ["H264"],
+            "screenRecording": True, "accessibility": True, "virtualDisplays": True,
+            "virtualDisplayDriverInstalled": True, "displayModes": True, "sameDevice": False,
+            "virtualDisplayGpus": ["Card A", "Card B"], "virtualDisplayGpu": "",
+            "displays": [{"id": "win-gpu-1", "name": "Virtual Display", "width": 1920, "height": 1080,
+                          "pixelWidth": 1920, "pixelHeight": 1080, "primary": True, "isVirtual": True,
+                          "canRestore": False, "gpu": "Card A"}],
+            "language": "en", "update": None,
+        })
+        cdp.call("Page.navigate", {"url": f"{base_url}/display/win-gpu-1?chroma=444"}, session_id=sid)
+        wait_until(lambda: cdp.evaluate("document.getElementById('displayButton')?.textContent?.trim() === 'Virtual Display'", sid), "Timed out loading win-gpu-1")
+
+        def read_menu() -> Any:
+            return cdp.evaluate(
+                """(() => {
+                  const s = document.querySelector('#panel .virtualGpu select');
+                  return s && { value: s.value, disabled: s.disabled, options: [...s.options].map((o) => o.value),
+                                error: document.querySelector('#panel .displayError')?.textContent || '' };
+                })()""",
+                sid,
+            )
+
+        def choose(value: str) -> None:
+            cdp.evaluate(
+                f"""(() => {{
+                  const s = document.querySelector('#panel .virtualGpu select');
+                  s.value = {value!r};
+                  s.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                }})()""",
+                sid,
+            )
+
+        cdp.evaluate("document.getElementById('displayButton').click()", sid)
+        wait_until(lambda: read_menu() == {"value": "", "disabled": False, "options": ["", "Card A", "Card B"], "error": ""}, lambda: f"Graphics card menu: {read_menu()!r}")
+
+        # Refused in the page itself: the harness reports every real HTTP error as a failure.
+        cdp.evaluate(
+            """(() => {
+              const origFetch = window.fetch;
+              window.fetch = (input, init) => {
+                if (init?.method !== 'POST' || !String(input?.url || input).endsWith('/api/displays')) return origFetch(input, init);
+                window.fetch = origFetch;
+                return Promise.resolve(new Response(JSON.stringify({ error: 'refused', code: 'vdd-gpu-needs-service' }),
+                  { status: 409, headers: { 'Content-Type': 'application/json' } }));
+              };
+            })()""",
+            sid,
+        )
+        choose("Card B")
+        wait_until(lambda: "Remote unlock" in read_menu()["error"] and read_menu()["value"] == "" and not read_menu()["disabled"], lambda: f"Graphics card refusal: {read_menu()!r}")
+
+        size = {"width": status_state["displays"][0]["pixelWidth"], "height": status_state["displays"][0]["pixelHeight"]}
+        mode_requests.clear()
+        choose("Card B")
+        wait_until(lambda: cdp.evaluate("location.pathname + location.search", sid) == "/display/win-gpu-2?chroma=444", lambda: "Viewer did not follow the restarted display: " + cdp.evaluate("location.href", sid))
+        if mode_requests != [("/api/displays", {**size, "gpu": "Card B"})]:
+            raise RuntimeError(f"Unexpected graphics card request: {mode_requests!r}")
+        cdp.evaluate("document.getElementById('displayButton').click()", sid)
+        wait_until(lambda: (read_menu() or {}).get("value") == "Card B", lambda: f"Graphics card not remembered: {read_menu()!r}")
+    finally:
+        close_cdp_target(cdp, target_id, sid)
+        status_state.clear()
+        status_state.update(prev_status)
+
+
 def run_desktop_and_orientation_checks(
     cdp: Any,
     base_url: str,

@@ -1,4 +1,4 @@
-export const I18N_VERSION = '6f046e375764';
+export const I18N_VERSION = 'f89c9ad62635';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -107,6 +107,10 @@ const EN_DICT = {
   "panel.addVirtualRow": "+ Add virtual display",
   "panel.addingVirtualDriver": "Setting up virtual display… approve any Windows driver prompt if shown",
   "panel.addVirtualTitle": "Create a virtual display matched 1:1 to this screen",
+  "panel.virtualGpu": "Graphics card",
+  "panel.gpuAuto": "Automatic",
+  "panel.gpuNotUsed": "The virtual display uses {gpu}, not the selected graphics card.",
+  "panel.gpuNeedsUnlock": "Turn on Remote unlock in TailRemote on Windows to change the graphics card.",
   "panel.streamMode": "Mode",
   "panel.auto": "Maxxing",
   "panel.dataSaver": "Data Saver",
@@ -438,6 +442,7 @@ export function localizeError(raw, code, status) {
   if (code === 'vdd-not-installed') {
     return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
   }
+  if (code === 'vdd-gpu-needs-service') return t('panel.gpuNeedsUnlock');
   if (code === 'reverse-control') {
     return 'Another device is already controlling this host.';
   }

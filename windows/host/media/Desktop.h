@@ -33,6 +33,8 @@ struct Display {
 };
 
 std::vector<Display> displays(std::string* err = nullptr);
+// Names of the hardware graphics cards, without duplicates.
+std::vector<std::string> gpuNames();
 std::string formatHr(HRESULT result, const char* operation);
 inline bool setHrError(HRESULT result, const char* operation, std::string* err) {
     if (SUCCEEDED(result)) return true;

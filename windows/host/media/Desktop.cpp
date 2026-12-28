@@ -148,6 +148,33 @@ bool isOutputHdr(IUnknown* output) {
 
 } // namespace
 
+static std::string gpuName(const DXGI_ADAPTER_DESC1& desc) {
+    std::string name;
+    const int len = static_cast<int>(wcsnlen(desc.Description, ARRAYSIZE(desc.Description)));
+    const int bytes = len > 0 ? WideCharToMultiByte(CP_UTF8, 0, desc.Description, len, nullptr, 0, nullptr, nullptr) : 0;
+    if (bytes > 0) {
+        name.resize(bytes);
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, len, name.data(), bytes, nullptr, nullptr);
+    }
+    return name;
+}
+
+std::vector<std::string> gpuNames() {
+    std::vector<std::string> names;
+    ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return names;
+    ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) == S_OK; ++i) {
+        DXGI_ADAPTER_DESC1 desc{};
+        if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0) continue;
+        auto name = gpuName(desc);
+        // An indirect display repeats the card that renders it.
+        if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end())
+            names.push_back(std::move(name));
+    }
+    return names;
+}
+
 std::vector<Display> displays(std::string* err) {
     ComPtr<IDXGIFactory1> factory;
     if (!setHrError(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1", err)) return {};
@@ -233,14 +260,7 @@ std::vector<Display> displays(std::string* err) {
             item.bounds = desc.DesktopCoordinates;
             item.primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
             item.vendor = ownerGpu.VendorId;
-            if (ownerGpu.Description[0]) {
-                int len = static_cast<int>(wcsnlen(ownerGpu.Description, 128));
-                int bytes = WideCharToMultiByte(CP_UTF8, 0, ownerGpu.Description, len, nullptr, 0, nullptr, nullptr);
-                if (bytes > 0) {
-                    item.gpu.resize(bytes);
-                    WideCharToMultiByte(CP_UTF8, 0, ownerGpu.Description, len, item.gpu.data(), bytes, nullptr, nullptr);
-                }
-            }
+            item.gpu = gpuName(ownerGpu);
             item.hdr = ownerHdr || isOutputHdr(item.output ? static_cast<IUnknown*>(item.output.Get())
                                                            : static_cast<IUnknown*>(output.Get()));
             result.push_back(std::move(item));

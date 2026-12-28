@@ -51,9 +51,14 @@ bool sendPipeCommand(const std::wstring& command, std::string* response = nullpt
 // Writes C:\VirtualDisplayDriver\vdd_settings.xml with the requested monitor count and custom resolution.
 bool writeSettingsXml(int monitorCount, int customWidth, int customHeight, std::string& error, int preferredHz = 0);
 
+// Graphics card the user chose for the virtual display; empty = automatic.
+std::string preferredGpu();
+bool savePreferredGpu(const std::string& gpu, std::string* error);
+
 // Ensures virtual display exists at the requested dimensions (applying hiDPI 2x pixel dimensions when requested).
-// Requires driver to be installed first.
-bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error);
+// Requires driver to be installed first. The driver picks its graphics card only while loading, so reselectGpu
+// restarts the device even if the mode already exists; that needs an elevated process.
+bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error, bool reselectGpu = false);
 
 // Removes active virtual display (sets count=0 and reloads driver).
 bool removeVirtualDisplay(std::string& error);

@@ -319,6 +319,11 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                .set("virtualDisplays", physicalModes)
                .set("virtualDisplayDriverInstalled", vddState != vdd::DriverState::NotInstalled)
                .set("virtualDisplayDriverDisabled", vddState == vdd::DriverState::Disabled);
+        if (physicalModes) {
+            auto gpus = payload.addArr("virtualDisplayGpus");
+            for (const auto& gpu : gpuNames()) gpus.push(gpu);
+            payload.set("virtualDisplayGpu", vdd::preferredGpu());
+        }
         auto sessArr = payload.addArr("sessions");
         for (const auto& row : sessionRows) {
             const auto& d = row.diag;
@@ -641,7 +646,30 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         if (!dim("width", 1920, reqW) || !dim("height", 1080, reqH))
             return replyError(res, "Invalid display dimensions", 400);
         bool hiDPI = body.boolean("hiDPI", false);
+        const auto gpuField = body["gpu"];
+        if (!gpuField.isNull() && !gpuField.isString()) return replyError(res, "Invalid graphics card", 400);
         std::unique_lock modeLock(state.displayModeMutex);
+        bool reselectGpu = false;
+        if (gpuField.isString()) {
+            const std::string gpu = gpuField.str();
+            const auto names = gpuNames();
+            if (!gpu.empty() && std::find(names.begin(), names.end(), gpu) == names.end())
+                return replyError(res, "Graphics card not found", 400);
+            const auto list = available();
+            const auto current = std::find_if(list.begin(), list.end(), [](const auto& item){ return vdd::isVirtualOutput(item.name); });
+            const bool changed = gpu != vdd::preferredGpu();
+            reselectGpu = vdd::isDriverInstalled() &&
+                (changed || (!gpu.empty() && current != list.end() && current->gpu != gpu));
+            if (reselectGpu && !vdd::isProcessElevated()) {
+                auto outDoc = MutJsonDoc::object();
+                outDoc.root().set("error", "Turn on Remote unlock in TailRemote on Windows to change the graphics card.")
+                             .set("code", "vdd-gpu-needs-service");
+                return reply(res, outDoc, 409);
+            }
+            std::string saveErr;
+            if (changed && !vdd::savePreferredGpu(gpu, &saveErr))
+                return replyError(res, saveErr.empty() ? "Could not save settings" : saveErr, 500);
+        }
         if (!vdd::isDriverInstalled()) {
             if (vdd::isProcessElevated()) {
                 int pxW = vdd::policy::virtualPixelSide(reqW, hiDPI, 640);
@@ -676,7 +704,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         std::string err;
-        if (!vdd::setVirtualDisplay(reqW, reqH, hiDPI, err)) {
+        if (!vdd::setVirtualDisplay(reqW, reqH, hiDPI, err, reselectGpu)) {
             return replyError(res, err.empty() ? "Could not create virtual display." : err, 500);
         }
         auto list = available();

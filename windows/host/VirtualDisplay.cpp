@@ -2,6 +2,7 @@
 #include "VirtualDisplay.h"
 #include "media/VirtualDisplayPolicy.h"
 #include "ProtectedFs.h"
+#include "SettingsStore.h"
 #include "WinFs.h"
 #include <windows.h>
 #include <winhttp.h>
@@ -452,6 +453,17 @@ bool sendPipeCommand(const std::wstring& command, std::string* response) {
     return false;
 }
 
+std::string preferredGpu() {
+    return settings::read().root().str("virtualDisplayGpu");
+}
+
+bool savePreferredGpu(const std::string& gpu, std::string* error) {
+    return settings::update([&](MutJsonVal root) {
+        if (gpu.empty()) root.erase("virtualDisplayGpu");
+        else root.set("virtualDisplayGpu", gpu);
+    }, error);
+}
+
 bool writeSettingsXml(int monitorCount, int customWidth, int customHeight, std::string& error, int preferredHz) {
     if (!fs::isDirectory(kConfigDir)) {
         const std::wstring sddl = fs::buildVddConfigDirSddl(fs::activeInteractiveUserSidString());
@@ -469,7 +481,7 @@ bool writeSettingsXml(int monitorCount, int customWidth, int customHeight, std::
            "    <count>" + std::to_string(std::clamp(monitorCount, 0, 4)) + "</count>\n"
            "  </monitors>\n"
            "  <gpu>\n"
-           "    <friendlyname>default</friendlyname>\n"
+           "    <friendlyname>" + policy::gpuXmlName(preferredGpu()) + "</friendlyname>\n"
            "  </gpu>\n"
            "  <global>\n"
            "    <g_refresh_rate>60</g_refresh_rate>\n"
@@ -523,7 +535,7 @@ bool writeSettingsXml(int monitorCount, int customWidth, int customHeight, std::
     return true;
 }
 
-bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error) {
+bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error, bool reselectGpu) {
     const DriverState driverState = queryDriverState();
     if (driverState == DriverState::NotInstalled) {
         error = "Virtual Display Driver is not installed.";
@@ -541,7 +553,7 @@ bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error) {
     // 1) If already attached and supports the requested mode, switch directly.
     std::wstring devName = findVirtualDisplayDeviceName(true);
     const DWORD preferredHz = currentDisplayFrequency(devName);
-    if (!devName.empty()) {
+    if (!devName.empty() && !reselectGpu) {
         if (isVirtualDisplayCloned(devName)) {
             SetDisplayConfig(0, nullptr, 0, nullptr, SDC_TOPOLOGY_EXTEND | SDC_APPLY);
             Sleep(250);
@@ -553,7 +565,7 @@ bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error) {
         }
     }
     // 2) If detached (from a previous removeVirtualDisplay), re-attach via CCD Extend and switch mode.
-    if (devName.empty()) {
+    if (devName.empty() && !reselectGpu) {
         std::wstring detached = findVirtualDisplayDeviceName(false);
         if (!detached.empty() && attachVirtualDisplay(detached, pxW, pxH)) {
             devName = findVirtualDisplayDeviceName(true);
@@ -564,7 +576,7 @@ bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error) {
         }
     }
 
-    // Fallback: custom resolution not yet in driver mode list, or driver has no monitor yet -> update XML & reload.
+    // Fallback: other graphics card, custom resolution not yet in driver mode list, or driver has no monitor yet -> update XML & reload.
     if (!writeSettingsXml(1, pxW, pxH, error, static_cast<int>(preferredHz)))
         return false;
 

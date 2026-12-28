@@ -273,7 +273,58 @@ export function installPanels({
         nodes.push(row);
       }
 
-      if (hostData.virtualDisplays !== false && !(hostData.displays || []).some((d) => d.isVirtual)) {
+      const virtualDisplay = (hostData.displays || []).find((d) => d.isVirtual);
+      const gpus = hostData.virtualDisplayGpus || [];
+      let gpuField = null;
+      let gpuSelect = null;
+      if (hostData.virtualDisplays !== false && gpus.length > 1) {
+        gpuField = el('label', null, 'field virtualGpu');
+        gpuSelect = document.createElement('select');
+        gpuSelect.append(new Option(t('panel.gpuAuto'), ''), ...gpus.map((name) => new Option(name, name)));
+        gpuSelect.value = gpus.includes(hostData.virtualDisplayGpu) ? hostData.virtualDisplayGpu : '';
+        gpuSelect.disabled = creatingVirtualDisplay;
+        gpuField.append(el('span', t('panel.virtualGpu')), gpuSelect);
+      }
+      const warnOtherGpu = (created, gpu) => {
+        if (gpu && created.gpu && created.gpu !== gpu) showToast?.(t('panel.gpuNotUsed', { gpu: created.gpu }), 8000);
+      };
+      if (virtualDisplay && gpuSelect) {
+        gpuSelect.onchange = async () => {
+          if (creatingVirtualDisplay) return;
+          clearDisplayError();
+          creatingVirtualDisplay = true;
+          gpuSelect.disabled = true;
+          const gpu = gpuSelect.value;
+          const viewing = getDisplay()?.id === virtualDisplay.id;
+          const current = viewing ? getDisplay() : virtualDisplay;
+          const changeGeneration = getSelectionGeneration();
+          try {
+            const created = await api('/api/displays', 'POST', {
+              width: current.pixelWidth, height: current.pixelHeight, gpu,
+            });
+            warnOtherGpu(created, gpu);
+            const refreshed = await api('/api/status');
+            if (!isSelectionCurrent(changeGeneration)) return;
+            setHost(refreshed);
+            closePanel();
+            if (viewing) await selectDisplay(created, true, beginSelection(), false);
+          } catch (error) {
+            if (!listBox.isConnected) return showToast?.(error.message, 5000);
+            showDisplayError(error.message);
+          } finally {
+            creatingVirtualDisplay = false;
+            // The list may have been rendered again while the request was running.
+            const activeSelect = content.querySelector('.virtualGpu select');
+            if (activeSelect) {
+              activeSelect.disabled = false;
+              const saved = getHost()?.virtualDisplayGpu;
+              activeSelect.value = gpus.includes(saved) ? saved : '';
+            }
+          }
+        };
+      }
+
+      if (hostData.virtualDisplays !== false && !virtualDisplay) {
         const add = el('button', t('panel.addVirtualRow'), 'addVirtualRow');
         add.type = 'button';
         add.title = t('panel.addVirtualTitle');
@@ -292,8 +343,12 @@ export function installPanels({
                 }, 1000)
               : null;
           try {
-            const created = await api('/api/displays', 'POST', viewerMatchTarget(hostData.platform, { virtual: true }));
+            const created = await api('/api/displays', 'POST', {
+              ...viewerMatchTarget(hostData.platform, { virtual: true }),
+              ...(gpuSelect ? { gpu: gpuSelect.value } : {}),
+            });
             if (!isSelectionCurrent(creationGeneration)) return;
+            warnOtherGpu(created, gpuSelect?.value);
             await selectDisplay(created, true, creationGeneration);
           } catch (error) {
             if (!isSelectionCurrent(creationGeneration)) return;
@@ -308,6 +363,7 @@ export function installPanels({
         };
         nodes.push(add);
       }
+      if (gpuField) nodes.push(gpuField);
       listBox.replaceChildren(...nodes);
     };
 
@@ -394,6 +450,8 @@ export function installPanels({
     const listSignature = (h) =>
       JSON.stringify([
         h.virtualDisplays !== false,
+        h.virtualDisplayGpus,
+        h.virtualDisplayGpu,
         (h.displays || []).map((d) => [d.id, d.name, d.width, d.height, d.pixelWidth, d.pixelHeight, Boolean(d.isVirtual), Boolean(d.canRestore)]),
       ]);
     const initialSignature = listSignature(hostSnapshot);

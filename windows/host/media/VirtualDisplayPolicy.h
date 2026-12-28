@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 namespace tv::vdd::policy {
 
@@ -150,6 +151,19 @@ inline std::string formatInstallExitDetail(uint32_t exitCode) {
         std::snprintf(buf, sizeof(buf), "VDD elevated install failed (code=%u)", exitCode);
     }
     return buf;
+}
+
+// <friendlyname> for the driver; it picks the card with the most memory itself for "default".
+inline std::string gpuXmlName(std::string_view gpu) {
+    if (gpu.empty()) return "default";
+    std::string out;
+    for (char c : gpu) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else out += c;
+    }
+    return out;
 }
 
 constexpr uint32_t sanitizeXmlRefreshRate(uint32_t preferredHz) {
