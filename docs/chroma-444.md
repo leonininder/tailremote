@@ -2,7 +2,7 @@
 
 繁體中文測試步驟: [i18n/chroma-444-windows-nvidia-test.zh-TW.md](i18n/chroma-444-windows-nvidia-test.zh-TW.md)
 
-4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS host to Chrome works. The Windows host with an NVIDIA GPU is written, passes the unit tests in CI, and its encoder keeps colour on an RTX 5080 (9.4 ms per 2160p frame) and an RTX 4070 Ti (9.9 ms). A first remote session to Chrome on a Mac reported `H264 4:4:4`; colour, frame rate, packet loss and long use have not been measured in a session yet.** Linux hosts are planned below.
+4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS and Windows (NVIDIA) hosts to Chrome work.** On Windows a full remote session on an RTX 4070 Ti kept colour at 3024x1964 and stayed 4:4:4 for 10 minutes; see [Windows session](#windows-session). Packet loss has not been tested. Linux hosts are planned below.
 
 ## Use
 
@@ -52,7 +52,7 @@ Known limits:
 - Encoding takes longer than low-latency 4:2:0: about 35-60 ms against 16 ms at 3024x1964. Input-to-display delay was not measured.
 - With the stripe pattern, one of six full-path runs still ran away after the `DataRateLimits` change (81 Mbps, broken picture). The coloured text did not in 8 runs. There is no automatic recovery yet.
 - 3840x2160 holds 30 fps and fails at 40 and above.
-- Not tested: a real network, packet loss, Safari, Firefox, Windows viewers, long sessions.
+- Not tested: packet loss, Safari, Firefox, Windows viewers.
 - The Swift unit tests were run through a small XCTest stand-in, because full Xcode was not available.
 
 ## Plan
@@ -62,16 +62,16 @@ Known limits:
 | 1 | Gate: real 4:4:4 stream with P-frames, negotiated as `f400xx` | Done on macOS; packet loss open |
 | 2 | Colour test pattern with pass limits | Method below; not in CI |
 | 3 | Scope: 8-bit SDR, opt-in, exclusive with HDR | Done |
-| 4 | One chroma type through capture and encoder | macOS done; Windows written |
+| 4 | One chroma type through capture and encoder | macOS and Windows done |
 | 5 | Browser check: receive list plus a real decode | Receive list done; sample decode open |
 | 6 | Offer: prefer `f400`, raise level, send `chroma444` | Done |
 | 7 | SDP selection and answer for `f400` | Done, shared by all hosts |
-| 8 | Host reports the capability; old and new versions still connect | macOS done; Windows written |
-| 9 | Windows: colour conversion without averaging (`DesktopColor.cpp`, `Desktop.cpp`) | Written |
-| 10 | Windows capture paths: DXGI, window capture, GDI, lock screen | Shared conversion; software GDI falls back; not run |
-| 11 | Windows NVENC backend, `nvEncodeAPI64.dll` from System32 only | Written |
-| 12 | NVENC: `chromaFormatIDC = 3`, High 4:4:4, CAVLC, no B-frames, BT.709 tags | Written |
-| 13 | Encoder selection by real capability; AMD, Intel and old GPUs stay 4:2:0 | Written |
+| 8 | Host reports the capability; old and new versions still connect | macOS and Windows done |
+| 9 | Windows: colour conversion without averaging (`DesktopColor.cpp`, `Desktop.cpp`) | Done |
+| 10 | Windows capture paths: DXGI, window capture, GDI, lock screen | Window capture done; DXGI not run; software GDI falls back |
+| 11 | Windows NVENC backend, `nvEncodeAPI64.dll` from System32 only | Done |
+| 12 | NVENC: `chromaFormatIDC = 3`, High 4:4:4, CAVLC, no B-frames, BT.709 tags | Done |
+| 13 | Encoder selection by real capability; AMD, Intel and old GPUs stay 4:2:0 | Written; fallback not tested |
 | 14 | Windows memory layout: the 4:2:0 size `height * 3 / 2` is fixed today | Not needed: AYUV stays on the GPU |
 | 15 | Bitrate, level and frame rate rules | macOS done; low-bandwidth order open |
 | 16 | Fallback during a session | Encoder creation done, Windows also on encode errors; runaway detection open |
@@ -90,6 +90,36 @@ ffmpeg `h264_nvenc`, 1-pixel red/blue columns, 2560x1440, 1200 frames, driver 61
 | Colour | kept | kept | merged into purple |
 | Speed | 3.83x real time | 3.47x | 3.89x |
 
-This is throughput, not per-frame latency. WebRTC transport from Windows and packet loss are still open. Chrome 159 on Windows lists H.264 4:4:4 for receiving but reports software decoding only.
+This is throughput, not per-frame latency. Packet loss is still open. Chrome 159 on Windows lists H.264 4:4:4 for receiving but reports software decoding only.
 
-"Written" means the code is on this branch and still has to pass a complete session on real hardware. The 30 fps cap above 6.2 MP comes from the Mac encoder; the measured NVENC times leave room for 60 fps on those two cards, but the cap is unchanged until a complete session is tested.
+"Written" means the code is on this branch but that case has not been run. The 30 fps cap above 6.2 MP comes from the Mac encoder; the measured NVENC times leave room for 60 fps on those two cards, but no session above 6.2 MP has been tested, so the cap is unchanged.
+
+### Windows session
+
+Virtual display 3024x1964 on an RTX 4070 Ti, viewed in Chrome on a Mac over Tailscale:
+
+| Check | Result |
+|---|---|
+| Colour check page | 4:4:4 letters filled in, as expected |
+| 10.5 minutes of use | 116 of 116 samples `h264_nvenc_444`; encode 7.8 ms average, 13.5 ms at most |
+| Stats HUD sample | `H264 4:4:4`, 48 fps, 0% loss |
+
+This branch also contains, for Windows hosts:
+
+- A menu for the graphics card of the virtual display; the choice survives a restart of the display.
+- The viewer follows a virtual display that gets a new id after a size change, and keeps `?chroma=444`.
+- A closed hardware encoder is kept for one second. NVIDIA's Media Foundation H.265 encoder could crash the host when it was released at once: 3 of 4 stress runs crashed before, 0 of 6 after. This works around a driver fault; longer use still has to confirm it.
+
+Not tested: resizing from the viewer during a 4:4:4 session on real hardware, and two cards of the same name.
+
+## Version number and updates
+
+Local and CI builds of this branch report the upstream version they are based on (now 2.5.1). It is set in `windows/CMakeLists.txt`, `windows/build.ps1`, `windows/release.ps1` and `macos/Packaging/Info.plist`. Upstream keeps 2.0.0 there and sets the real number only in its release workflow, so own builds always offered an update.
+
+The built-in updater installs the **official** build, which does not contain this work. When it offers a version, do not accept it: merge that version, raise the number in the four files, build and install.
+
+```bash
+git fetch origin main && git merge origin/main
+```
+
+Here `origin` is `LewisOrton/tailremote`.

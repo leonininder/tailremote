@@ -2,7 +2,7 @@
 
 規劃與已測結果：[../chroma-444.md](../chroma-444.md)
 
-**先知道：Windows 主機端已能編譯，編碼在 RTX 5080 和 RTX 4070 Ti 上通過（4K 每格 9.4 與 9.9 ms），第一次遠端連線也已顯示 `H264 4:4:4`；連線中的顏色、格率、掉封包和長時間使用還沒測。**
+**先知道：Windows 主機端已實測可用。** RTX 4070 Ti 上的 3024x1964 虛擬螢幕，從 Mac 的 Chrome 連線，顏色正確，連續 10 分鐘都維持 4:4:4。掉封包與測試 A 還沒測。
 
 - **測試 A**：Windows 電腦當「檢視端」，連到已裝本分支版本的 Mac。
 - **測試 C**：Windows 電腦當「主機端」，用本分支的程式送出 4:4:4。
@@ -15,7 +15,7 @@
 需要 Git、CMake 3.24 以上、Visual Studio 2022 C++ Build Tools（含 Windows SDK）。在 PowerShell 逐行執行：
 
 ```powershell
-git clone -b feat/chroma-444 https://github.com/leonininder/tailremote.git; cd tailremote
+git clone -b feat/virtual-display-gpu https://github.com/leonininder/tailremote.git; cd tailremote
 ```
 
 1. 建置：
@@ -128,4 +128,19 @@ Format-Hex px.rgb
 
 請記下顯示卡型號、驅動版本、Chrome 版本，以及 A、B 的結果。
 
-已驗證範圍：測試 B 的圖樣、檢查指令與判定標準已在 Mac 用 `libx264` 試過，能分辨 4:4:4 與 4:2:0。`h264_nvenc` 那一行已在 RTX 4070 Ti 與 RTX 5080 上跑過。測試 A 還沒做；測試 C 第 1 到 3 步已在 Windows 做過，並已從 Mac 連線看到 `H264 4:4:4`；顏色比較、退回與長時間使用還沒做。
+已驗證範圍：測試 B 的圖樣、檢查指令與判定標準已在 Mac 用 `libx264` 試過，能分辨 4:4:4 與 4:2:0。`h264_nvenc` 那一行已在 RTX 4070 Ti 與 RTX 5080 上跑過。測試 C 已在 Windows 做過，包含顏色比較與 10 分鐘使用。測試 A、退回 4:2:0 與掉封包還沒做。
+
+## 更新提醒與跟上作者的新版本
+
+這個分支的版本號等於它所依據的作者版本，目前是 2.5.1。版本相同時不會出現提醒。
+
+**出現提醒時不要按「立即更新」**，也不要執行 `tailremote update`：它會裝成官方版，4:4:4 和顯示卡選單都會消失。提醒的意思是「作者有新版，該合併了」：
+
+1. 合併作者的新版（`origin` 是 `LewisOrton/tailremote`）：
+
+   ```bash
+   git fetch origin main && git merge origin/main
+   ```
+
+2. 把這四個檔的版本號改成新版本：`windows/CMakeLists.txt`、`windows/build.ps1`、`windows/release.ps1`、`macos/Packaging/Info.plist`。
+3. 推送後，在 GitHub Actions 手動執行「Build Windows (Unsigned)」，通過後下載安裝檔安裝。Mac 執行 `./macos/install.sh`。
