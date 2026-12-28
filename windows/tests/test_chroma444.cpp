@@ -46,7 +46,8 @@ static void testStreamDetection() {
 
 namespace tv {
 struct DesktopTestAccess {
-    static std::unique_ptr<Desktop> make(ID3D11Device* device, int width, int height) {
+    static std::unique_ptr<Desktop> make(ID3D11Device* device, int width, int height,
+                                         DXGI_FORMAT format = DXGI_FORMAT_AYUV) {
         std::unique_ptr<Desktop> d(new Desktop());
         d->device_ = device;
         device->GetImmediateContext(&d->context_);
@@ -57,7 +58,7 @@ struct DesktopTestAccess {
         desc.Width = width;
         desc.Height = height;
         desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-        desc.Format = DXGI_FORMAT_AYUV;
+        desc.Format = format;
         desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         if (FAILED(device->CreateTexture2D(&desc, nullptr, &d->surface_))) {
             desc.BindFlags = D3D11_BIND_RENDER_TARGET;
@@ -93,12 +94,12 @@ static ComPtr<ID3D11Texture2D> pattern(ID3D11Device* device, int width, int heig
     return texture;
 }
 
-static bool testColors(ID3D11Device* device) {
+static bool testColors(ID3D11Device* device, DXGI_FORMAT format) {
     constexpr int kSize = 16;
     UINT support = 0;
-    if (FAILED(device->CheckFormatSupport(DXGI_FORMAT_AYUV, &support)) || !(support & D3D11_FORMAT_SUPPORT_TEXTURE2D))
+    if (FAILED(device->CheckFormatSupport(format, &support)) || !(support & D3D11_FORMAT_SUPPORT_TEXTURE2D))
         return false;
-    auto desktop = DesktopTestAccess::make(device, kSize, kSize);
+    auto desktop = DesktopTestAccess::make(device, kSize, kSize, format);
     if (!desktop) return false;
     std::string err;
     CHECK(DesktopTestAccess::convert(*desktop, pattern(device, kSize, kSize, 8).Get(), &err));
@@ -146,7 +147,7 @@ static void testNvenc(const char* prefix) {
                                      D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0,
                                      D3D11_SDK_VERSION, &device, nullptr, nullptr)))
             continue;
-        CHECK(testColors(device.Get()));
+        CHECK(testColors(device.Get(), DXGI_FORMAT_AYUV));
         std::FILE* file = nullptr;
         if (prefix) fopen_s(&file, (std::string(prefix) + std::to_string(index) + ".h264").c_str(), "wb");
         for (const auto [width, height] : {std::pair{2560, 1440}, std::pair{3840, 2160}}) {
@@ -197,11 +198,12 @@ int main(int argc, char** argv) {
     testStreamDetection();
 #ifdef _WIN32
     ComPtr<ID3D11Device> warp;
-    if (SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                                    D3D11_SDK_VERSION, &warp, nullptr, nullptr)) && testColors(warp.Get()))
-        std::printf("AYUV colours match BT.709 on WARP\n");
-    else
-        std::printf("SKIP WARP colours: no AYUV render target\n");
+    CHECK(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                      D3D11_SDK_VERSION, &warp, nullptr, nullptr)));
+    // The shader sees an AYUV target as R8G8B8A8, so that format checks the same colours where AYUV is missing.
+    const bool ayuv = testColors(warp.Get(), DXGI_FORMAT_AYUV);
+    CHECK(testColors(warp.Get(), DXGI_FORMAT_R8G8B8A8_UNORM));
+    std::printf("BT.709 4:4:4 colours correct on WARP (AYUV target: %s)\n", ayuv ? "yes" : "not supported");
     testNvenc(argc > 1 ? argv[1] : nullptr);
 #else
     (void)argc; (void)argv;
