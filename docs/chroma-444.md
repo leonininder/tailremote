@@ -2,7 +2,7 @@
 
 繁體中文測試步驟: [i18n/chroma-444-windows-nvidia-test.zh-TW.md](i18n/chroma-444-windows-nvidia-test.zh-TW.md)
 
-4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS host to Chrome works. The Windows host with an NVIDIA GPU is written, passes the unit tests in CI, and its encoder keeps colour on an RTX 5080 (9.4 ms per 2160p frame) and an RTX 4070 Ti (9.9 ms). A complete session (capture, network, viewer) has not been tested yet.** Linux hosts are planned below.
+4:2:0 video keeps one colour sample per 2x2 pixels, so small coloured text smears. This branch adds an opt-in 8-bit SDR 4:4:4 path. **macOS host to Chrome works. The Windows host with an NVIDIA GPU is written, passes the unit tests in CI, and its encoder keeps colour on an RTX 5080 (9.4 ms per 2160p frame) and an RTX 4070 Ti (9.9 ms). A first remote session to Chrome on a Mac reported `H264 4:4:4`; colour, frame rate, packet loss and long use have not been measured in a session yet.** Linux hosts are planned below.
 
 ## Use
 
