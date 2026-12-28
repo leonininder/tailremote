@@ -1712,7 +1712,8 @@ dialog select:hover {
 .field > span { font-size: 13.5px; font-weight: 500; color: rgba(244, 244, 245, 0.9); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .controlsSection, .displayMode { display: flex; flex-direction: column; gap: 8px; }
 .controlsSection .field { padding: 0 4px 0 10px; min-height: 32px; }
-.virtualGpu { padding: 6px 4px 0 10px; }
+.virtualGpu { padding: 6px 4px 0 10px; flex-wrap: wrap; gap: 6px; }
+#panelContent .virtualGpu select { width: 100%; max-width: none; }
 .controlsSection .segmented button { min-width: 52px; text-align: center; }
 .controlsSection .sub { margin: 0; }
 #panelContent .sub {

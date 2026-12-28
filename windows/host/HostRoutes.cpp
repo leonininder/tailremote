@@ -579,7 +579,9 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         const std::string beforeId = d->id;
         auto before = list;
         list = available();
-        d = findDisplay(list);
+        // A driver restart gives the virtual display a new id.
+        d = isVirt ? std::find_if(list.begin(), list.end(), [](const auto& item){ return vdd::isVirtualOutput(item.name); })
+                   : findDisplay(list);
         if (d == list.end()) {
             {
                 std::lock_guard lock(mutex);
