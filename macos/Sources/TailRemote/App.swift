@@ -454,6 +454,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return chromiumAppModeBundleIDs.contains { $0.lowercased() == lower }
     }
 
+    /// Asks for 4:4:4. The viewer uses 4:2:0 if the host or the browser does not support it.
+    nonisolated static func fullChromaViewerURL(for url: URL) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        if parts.path.isEmpty { parts.path = "/" }
+        parts.queryItems = (parts.queryItems ?? []).filter { $0.name != "chroma" } + [URLQueryItem(name: "chroma", value: "444")]
+        return parts.url ?? url
+    }
+
     nonisolated static func resolveViewerAppModeTarget(
         for url: URL,
         appURLForBundleID: (String) -> URL? = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) },
@@ -633,7 +641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                     let matchedPeer = self.peers.first { $0.id == id }
                     let peerName = matchedPeer?.name ?? fallbackTitle
-                    self.openViewerURL(url, peerName: peerName) { [weak self] openResult in
+                    self.openViewerURL(Self.fullChromaViewerURL(for: url), peerName: peerName) { [weak self] openResult in
                         guard let self else { return }
                         guard openResult.opened else {
                             self.openingPeerIDs.removeAll { $0 == id }

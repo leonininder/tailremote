@@ -6,7 +6,7 @@
 
 ## Use
 
-Open the viewer with `?chroma=444`. The stats HUD shows `H264 4:4:4` only when the SPS of the running stream says 4:4:4. Without the parameter nothing changes.
+Open the viewer with `?chroma=444`. The stats HUD shows `H264 4:4:4` only when the SPS of the running stream says 4:4:4. Without the parameter nothing changes. The Connect button and the device menu of the Mac app add the parameter by themselves; the Windows panel does not.
 
 The viewer's screen needs at least as many physical pixels as the host display. Otherwise the stream is scaled down first and fine detail is lost regardless of chroma.
 
