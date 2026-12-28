@@ -10,7 +10,7 @@
 
 ## 測試 C：Windows 主機端送出 4:4:4
 
-**開始前：Windows 必須登入在實體螢幕上，不能是遠端桌面（RDP）的工作階段。** RDP 中斷後，TailRemote 會顯示「The host is locked」，螢幕名稱可能是 `WinDisc`；RDP 連線中時，螢幕不是接在 NVIDIA 卡上的那一個，不能用來測 4:4:4。在電腦前登入，或在 TailRemote 面板開啟「Remote unlock」（需管理員同意），再從瀏覽器解鎖。
+**開始前：Windows 必須登入在實體螢幕上，不能是遠端桌面（RDP）的工作階段。** RDP 中斷後，TailRemote 會顯示「The host is locked」，螢幕名稱可能是 `WinDisc`；RDP 連線中時，螢幕不是接在 NVIDIA 卡上的那一個，不能用來測 4:4:4。在電腦前登入，或在 TailRemote 面板開啟「Remote unlock」（需管理員同意），再從瀏覽器解鎖。「Remote unlock」只接受裝在受保護位置（例如 Program Files）的版本；直接從建置資料夾或 zip 執行的版本會被拒絕，請在電腦前登入。
 
 需要 Git、CMake 3.24 以上、Visual Studio 2022 C++ Build Tools（含 Windows SDK）。在 PowerShell 逐行執行：
 
