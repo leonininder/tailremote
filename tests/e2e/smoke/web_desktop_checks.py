@@ -832,6 +832,17 @@ def run_virtual_display_gpu_check(
             raise RuntimeError(f"Unexpected graphics card request: {mode_requests!r}")
         cdp.evaluate("document.getElementById('displayButton').click()", sid)
         wait_until(lambda: (read_menu() or {}).get("value") == "Card B", lambda: f"Graphics card not remembered: {read_menu()!r}")
+
+        # A size change can restart the driver too.
+        cdp.evaluate(
+            """(() => {
+              const s = document.querySelector('#panel .displayMode select');
+              Object.assign(s.selectedOptions[0].dataset, { width: 1280, height: 720 });
+              s.dispatchEvent(new Event('change', { bubbles: true }));
+            })()""",
+            sid,
+        )
+        wait_until(lambda: cdp.evaluate("location.pathname + location.search", sid) == "/display/win-gpu-3?chroma=444", lambda: f"Viewer did not follow the resized display: {mode_requests[-1]!r} " + cdp.evaluate("location.href", sid))
     finally:
         close_cdp_target(cdp, target_id, sid)
         status_state.clear()

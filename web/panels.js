@@ -381,9 +381,18 @@ export function installPanels({
       disposeModes();
       modeHost.replaceChildren();
       const generation = getSelectionGeneration();
-      const modeChanged = (updated, applied) => {
+      const modeChanged = async (updated, applied) => {
         const prevDisplay = getDisplay();
-        if (!isSelectionCurrent(generation) || prevDisplay?.id !== updated.id) return;
+        if (!isSelectionCurrent(generation)) return;
+        if (applied && prevDisplay?.id !== updated.id) {
+          // A driver restart gives the virtual display a new id.
+          const refreshed = await api('/api/status');
+          if (!isSelectionCurrent(generation)) return;
+          setHost(refreshed);
+          closePanel();
+          return selectDisplay(updated, false, beginSelection(), false);
+        }
+        if (prevDisplay?.id !== updated.id) return;
         const resized = geometryChanged(prevDisplay, updated);
         const currentHost = getHost();
         if (currentHost?.displays) {

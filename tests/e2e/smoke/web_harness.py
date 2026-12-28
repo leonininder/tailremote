@@ -342,6 +342,8 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
                         disp["height"] = h
                         disp["pixelWidth"] = w
                         disp["pixelHeight"] = h
+                        if disp_id == "win-gpu-2":
+                            disp["id"] = "win-gpu-3"  # An unlisted size restarts the driver.
                     else:
                         scale = 2 if body.get("hiDPI") else 1
                         disp["width"] = w
