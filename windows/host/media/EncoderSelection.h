@@ -1,14 +1,18 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <tuple>
 #include <vector>
 
 namespace tv {
 
-enum class H264Profile { Baseline, Main, High };
+enum class H264Profile { Baseline, Main, High, High444 };
+
+inline constexpr std::string_view kNvencChroma444 = "h264_nvenc_444";
 
 // Maps a negotiated SDP H.264 profile-level-id (e.g. "640034", "4d0032", "42e01f")
 // to the highest H.264 profile the remote decoder agreed to accept (RFC 6184 Table 5).
@@ -25,9 +29,23 @@ inline H264Profile h264ProfileFromLevelId(std::string_view profileLevelId) {
     if (pHi < 0 || pLo < 0 || iHi < 0 || iLo < 0) return H264Profile::Baseline;
     const int profileIdc = (pHi << 4) | pLo;
     const int profileIop = (iHi << 4) | iLo;
+    if (profileIdc == 0xF4) return H264Profile::High444;
     if (profileIdc == 0x64) return H264Profile::High;
     if (profileIdc == 0x4D && (profileIop & 0x80) == 0) return H264Profile::Main;
     return H264Profile::Baseline;
+}
+
+// Reads the SPS ahead of the first slice of an Annex-B access unit. Empty when there is none.
+inline std::optional<bool> h264StreamIsChroma444(const uint8_t* data, size_t size) {
+    for (size_t i = 0; data && i + 8 < size; ++i) {
+        if (data[i] != 0 || data[i + 1] != 0 || data[i + 2] != 1) continue;
+        const uint8_t* nal = data + i + 3;
+        const int type = nal[0] & 0x1F;
+        if (type == 1 || type == 5) return std::nullopt;
+        // High 4:4:4 Predictive, seq_parameter_set_id 0, chroma_format_idc 3.
+        if (type == 7) return nal[1] == 0xF4 && (nal[4] & 0xFC) == 0x90;
+    }
+    return std::nullopt;
 }
 
 struct EncoderMetrics {

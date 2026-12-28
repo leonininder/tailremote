@@ -262,9 +262,10 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
             }
         }
         const bool hdr = offer.boolean("hdr", false);
+        const bool chroma444 = offer.boolean("chroma444", false);
         std::string sdp, ansErr;
         if (!session->answer(offer.str("sdp"), hostIPs, offer.boolean("audio",false), sdp, ansErr,
-                             codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, hdr)) {
+                             codec, preferred, isDirect, hevcLevel, maxWidth, maxHeight, hdr, chroma444)) {
             return failOffer(ansErr.empty() ? "Session offer failed" : ansErr);
         }
         std::vector<std::shared_ptr<Session>> displaced;
@@ -381,6 +382,7 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                   .set("maxBitrate", s.maxBitrate)
                   .set("captureFps", s.captureFps.load())
                   .set("hdr", s.hdr)
+                  .set("chroma444", s.chroma444)
                   .set("totalEncodeTime", s.seconds)
                   .set("error", s.error);
         if (!s.errorCode.empty()) doc.root().set("errorCode", s.errorCode);

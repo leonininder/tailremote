@@ -23,6 +23,7 @@ struct IMFDXGIDeviceManager;
 struct ICodecAPI;
 
 namespace tv {
+class NvencEncoder;
 enum class VideoCodec { H264, H265 };
 
 struct EncodedPacket {
@@ -115,6 +116,7 @@ private:
     void applyBitrate(int bitrate);
 
     std::shared_ptr<AsyncState> st_;
+    std::unique_ptr<NvencEncoder> nvenc_; // Replaces the Media Foundation transform for 4:4:4.
     ComPtr<IMFAsyncCallback> eventCallback_;
     ComPtr<ICodecAPI> codecApi_;
     ComPtr<ID3D11Device> encodeDevice_;

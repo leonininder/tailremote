@@ -92,6 +92,18 @@ std::unique_ptr<Encoder> selectEncoder(ID3D11Texture2D* sample, UINT vendor, Vid
     if (!setHrError(dxgi->GetAdapter(&adapter), "Identify capture adapter", err)) return nullptr;
     DXGI_ADAPTER_DESC info{};
     if (!setHrError(adapter->GetDesc(&info), "Read capture adapter", err)) return nullptr;
+    if (desc.Format == DXGI_FORMAT_AYUV) {
+        // Full-chroma surface: only NVENC on the capture GPU takes it. The caller falls back to 4:2:0.
+        const std::string name(kNvencChroma444);
+        if (std::find(failed.begin(), failed.end(), name) != failed.end()) {
+            if (err) *err = "The 4:4:4 encoder failed on this output";
+            return nullptr;
+        }
+        auto encoder = std::make_unique<Encoder>();
+        if (!encoder->open(source.Get(), name, desc.Width, desc.Height, fps, bitrate, nullptr, err)) return nullptr;
+        implementation = name;
+        return encoder;
+    }
     const bool useHdr = hdr && codec == VideoCodec::H265;
     CacheKey key{info.AdapterLuid.HighPart, info.AdapterLuid.LowPart, int(desc.Width), int(desc.Height), fps, codec, h264Profile, useHdr};
     std::string cached;

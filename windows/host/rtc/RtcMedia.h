@@ -27,6 +27,7 @@ struct StreamStats {
     int maxBitrate = 0;
     int width = 0, height = 0;
     bool hdr = false;
+    bool chroma444 = false; // Read from the SPS of the running stream.
     double seconds = 0;
 };
 

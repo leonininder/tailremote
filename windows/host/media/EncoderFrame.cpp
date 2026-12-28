@@ -1,4 +1,5 @@
 #include "Encoder.h"
+#include "NvencEncoder.h"
 #include <codecapi.h>
 #include <d3d11.h>
 #include <mfapi.h>
@@ -476,6 +477,7 @@ bool Encoder::acquireSoftwareInput(DWORD nv12Size, ComPtr<IMFSample>& sample,
 
 bool Encoder::encode(ID3D11Texture2D* texture, int64_t pts, bool key,
                      std::string* err, bool isStaticSettle) {
+    if (nvenc_) return nvenc_->encode(texture, pts, key, err);
     ComPtr<IMFSample> sample;
     ComPtr<IMFMediaBuffer> buffer;
 

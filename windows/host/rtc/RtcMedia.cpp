@@ -24,7 +24,10 @@ VideoPipeline::VideoPipeline(Display display,
                              std::function<void(const char*)> onCursorShape,
                              bool hdr)
     : targetBitrate_(std::max(300000, initialBitrate)) {
-    worker_ = std::jthread([this, display, stats = std::move(stats), codec, h264Profile, fitPolicy, hdr,
+    worker_ = std::jthread([this, display, stats = std::move(stats), codec, fitPolicy, hdr,
+                            chroma444 = codec == VideoCodec::H264 && h264Profile == H264Profile::High444,
+                            // Media Foundation encoders stop at High; a High 4:4:4 decoder accepts that too.
+                            h264Profile = h264Profile == H264Profile::High444 ? H264Profile::High : h264Profile,
                             onPacket = std::move(onPacket),
                             onBoundsChanged = std::move(onBoundsChanged),
                             onFatalStop = std::move(onFatalStop),
@@ -32,6 +35,7 @@ VideoPipeline::VideoPipeline(Display display,
                             onCursorShape = std::move(onCursorShape)](std::stop_token stop) {
         Display currentDisplay = display;
         bool hdrFallback = false;
+        bool chroma444Fallback = false;
         int consecutiveErrors = 0;
         int consecutiveDesktopSwitches = 0;
         bool lastCursorEmbedded = false;
@@ -46,6 +50,10 @@ VideoPipeline::VideoPipeline(Display display,
             const int nativeH = std::max(2, static_cast<int>(std::max<LONG>(0, d.bounds.bottom - d.bounds.top)));
             const uint64_t cap = stats->maxSize.load(std::memory_order_acquire);
             return fittedPixelSize(nativeW, nativeH, fps, fitPolicy.limits, int(cap >> 32), int(uint32_t(cap)));
+        };
+
+        auto wantsChroma444 = [&](const Display& d) {
+            return chroma444 && !chroma444Fallback && d.vendor == 0x10DE;
         };
 
         auto refreshDisplay = [&]() -> bool {
@@ -132,10 +140,12 @@ VideoPipeline::VideoPipeline(Display display,
                     suppressedPid != 0u ? bridgeRecovery.suppressedUntilMs : 0u);
             };
             auto attachEncoderCallback = [&](Encoder& enc, std::atomic_uint64_t& packetCount) {
-                enc.setPacketCallback([stats, &onPacket, &packetCount](const EncodedPacket& p) {
+                enc.setPacketCallback([stats, &onPacket, &packetCount, isH264 = codec == VideoCodec::H264](const EncodedPacket& p) {
                     packetCount.fetch_add(1, std::memory_order_relaxed);
                     if (onPacket) onPacket(p, static_cast<uint32_t>(p.pts));
+                    const auto full = isH264 && p.key ? h264StreamIsChroma444(p.data, p.size) : std::nullopt;
                     std::lock_guard lock(stats->mutex);
+                    if (full) stats->chroma444 = *full;
                     stats->frames++;
                     stats->seconds += p.encodeSeconds;
                 });
@@ -174,15 +184,16 @@ VideoPipeline::VideoPipeline(Display display,
                     const auto targetSize = targetSizeFor(*pendingSwitch, initFps);
                     const bool wantHdr = hdr && !hdrFallback && codec == VideoCodec::H265 && pendingSwitch->hdr;
                     std::string switchErr;
-                    desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height, wantHdr);
+                    desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height, wantHdr,
+                                              wantsChroma444(*pendingSwitch));
                     if (desktop) {
                         encoder = desktop->texture()
                             ? selectEncoder(desktop->texture(), pendingSwitch->vendor, codec,
                                             initFps, initRate, implementation, failed, &switchErr, h264Profile, desktop->isHdrOutput())
                             : selectNv12Encoder(desktop->width(), desktop->height(), codec,
                                                 initFps, initRate, implementation, failed, &switchErr, h264Profile);
-                        if (!encoder && desktop->isHdrOutput()) {
-                            hdrFallback = true;
+                        if (!encoder && (desktop->isHdrOutput() || desktop->isChroma444())) {
+                            (desktop->isHdrOutput() ? hdrFallback : chroma444Fallback) = true;
                             failed.clear();
                             desktop = Desktop::create(*pendingSwitch, &switchErr, targetSize.width, targetSize.height, false);
                             if (desktop) {
@@ -253,7 +264,8 @@ VideoPipeline::VideoPipeline(Display display,
                     const int initFps = std::max(1, stats->captureFps.load(std::memory_order_relaxed));
                     const auto targetSize = targetSizeFor(currentDisplay, initFps);
                     const bool wantHdr = hdr && !hdrFallback && codec == VideoCodec::H265 && currentDisplay.hdr;
-                    desktop = Desktop::create(currentDisplay, &iterErr, targetSize.width, targetSize.height, wantHdr);
+                    desktop = Desktop::create(currentDisplay, &iterErr, targetSize.width, targetSize.height, wantHdr,
+                                              wantsChroma444(currentDisplay));
                     if (!desktop) {
                         iterFailed = true;
                     } else {
@@ -392,8 +404,8 @@ VideoPipeline::VideoPipeline(Display display,
                                                     fps, rate, implementation, failed, &encErr, h264Profile, desktop->isHdrOutput())
                                     : selectNv12Encoder(desktop->width(), desktop->height(), codec,
                                                         fps, rate, implementation, failed, &encErr, h264Profile);
-                                if (!encoder && desktop->isHdrOutput()) {
-                                    hdrFallback = true;
+                                if (!encoder && (desktop->isHdrOutput() || desktop->isChroma444())) {
+                                    (desktop->isHdrOutput() ? hdrFallback : chroma444Fallback) = true;
                                     recreateRequested = true;
                                     break;
                                 }

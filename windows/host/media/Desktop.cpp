@@ -379,9 +379,9 @@ bool Desktop::queryLiveOutputHdr(LUID adapterLuid, const std::wstring& deviceNam
 }
 
 std::unique_ptr<Desktop> Desktop::create(const Display& display, std::string* err,
-                                         int targetWidth, int targetHeight, bool hdrOutput) {
+                                         int targetWidth, int targetHeight, bool hdrOutput, bool chroma444) {
     std::unique_ptr<Desktop> d(new Desktop());
-    if (!d->init(display, err, targetWidth, targetHeight, hdrOutput)) return nullptr;
+    if (!d->init(display, err, targetWidth, targetHeight, hdrOutput, chroma444)) return nullptr;
     return d;
 }
 
@@ -409,6 +409,10 @@ bool Desktop::resizeOutput(int width, int height, std::string* err) {
     width_ = width;
     height_ = height;
     if (!initNv12Shader()) {
+        if (chroma444_) {
+            if (err) *err = "Resize 4:4:4 surface failed";
+            return false;
+        }
         const UINT nativeW = std::max<LONG>(2, bounds_.right - bounds_.left);
         const UINT nativeH = std::max<LONG>(2, bounds_.bottom - bounds_.top);
         if (!initVideoProcessorFallback(nativeW, nativeH, err)) return false;
@@ -416,7 +420,8 @@ bool Desktop::resizeOutput(int width, int height, std::string* err) {
     return !capturedFrame_ || convert(capturedFrame_.Get(), err);
 }
 
-bool Desktop::init(const Display& display, std::string* err, int targetWidth, int targetHeight, bool hdrOutput) {
+bool Desktop::init(const Display& display, std::string* err, int targetWidth, int targetHeight, bool hdrOutput,
+                   bool chroma444) {
     bounds_ = display.bounds;
     displayName_ = display.name;
     monitorCapture_ = !display.window;
@@ -503,6 +508,7 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
         hdr_ = queryLiveOutputHdr(adapterLuid_, displayName_, outputDevice_.Get(), hdr_);
     }
     hdrOutput_ = hdrOutput && hdr_ && monitorCapture_;
+    chroma444_ = chroma444 && !hdrOutput_;
     sdrWhiteScale_ = hdr_ ? querySdrWhiteScale(displayName_) : 1.0f;
     nextHdrCheckAt_ = GetTickCount64() + 1000;
     auto createSurface = [&](DXGI_FORMAT fmt) -> HRESULT {
@@ -520,9 +526,9 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
         }
         return hr;
     };
-    HRESULT texHr = createSurface(hdrOutput_ ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12);
-    if (FAILED(texHr) && hdrOutput_) {
-        hdrOutput_ = false;
+    HRESULT texHr = createSurface(hdrOutput_ ? DXGI_FORMAT_P010 : chroma444_ ? DXGI_FORMAT_AYUV : DXGI_FORMAT_NV12);
+    if (FAILED(texHr) && (hdrOutput_ || chroma444_)) {
+        hdrOutput_ = chroma444_ = false;
         texHr = createSurface(DXGI_FORMAT_NV12);
     }
     if (FAILED(texHr)) {
@@ -532,8 +538,8 @@ bool Desktop::init(const Display& display, std::string* err, int targetWidth, in
         return setHrError(texHr, "Create NV12 surface", err);
     }
     if (!initNv12Shader()) {
-        if (hdrOutput_) {
-            hdrOutput_ = false;
+        if (hdrOutput_ || chroma444_) {
+            hdrOutput_ = chroma444_ = false;
             texHr = createSurface(DXGI_FORMAT_NV12);
             if (FAILED(texHr)) {
                 if (shouldUseSoftwareGdiFallback(!monitorCapture_, false, true, false)) {

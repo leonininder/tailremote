@@ -1,4 +1,5 @@
 #include "Encoder.h"
+#include "NvencEncoder.h"
 #include <codecapi.h>
 #include <d3d10.h>
 #include <d3d11.h>
@@ -186,7 +187,12 @@ Encoder::~Encoder() {
 
 bool Encoder::open(ID3D11Device* device, const std::string& backend, int w, int h, int fps, int bitrate,
                    ID3D11Device* encodeDevice, std::string* err, H264Profile h264Profile, bool hdr) {
-    if (st_->mft || eventCallback_) { if (err) *err = "Encoder already open"; return false; }
+    if (st_->mft || eventCallback_ || nvenc_) { if (err) *err = "Encoder already open"; return false; }
+    if (backend == kNvencChroma444) {
+        nvenc_ = NvencEncoder::create(encodeDevice ? encodeDevice : device, w, h, fps, bitrate, err);
+        if (nvenc_) friendlyName_ = "NVIDIA NVENC H.264 4:4:4";
+        return nvenc_ != nullptr;
+    }
     if (!ensureMediaFoundation(err)) return false;
 
     software_ = (backend == "h264_mf_software");
@@ -478,12 +484,17 @@ void Encoder::applyBitrate(int bitrate) {
 }
 
 void Encoder::setPacketCallback(Packet callback) {
+    if (nvenc_) {
+        nvenc_->packetCallback = std::move(callback);
+        return;
+    }
     std::lock_guard lk(st_->callbackMutex);
     st_->packetCallback = std::move(callback);
 }
 
 void Encoder::setBitrate(int bitrate) {
     if (bitrate <= 0) return;
+    if (nvenc_) return nvenc_->setBitrate(bitrate);
     std::lock_guard lk(st_->mftMutex);
     targetBitrate_ = bitrate;
     applyBitrate(bitrate);

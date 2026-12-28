@@ -574,6 +574,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             if (!test && ticks % 25 == 0) {
                 settings::refreshLocalKeyAcl({}, true);
             }
+            if (!test && ticks == 75) rtc.probeChroma444();
             if (!test && ticks == 75 && !rtc.hevcSupported()) {
                 HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
                 rtc.ensureHevcSupported();

@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "media/MediaClock.h"
+#include "media/NvencEncoder.h"
 #include "media/TimerResolution.h"
 #include "Service.h"
 #include "TailHTTP.h"
@@ -29,9 +30,14 @@ void Rtc::startHevcProbe() {
     if (probeStarted_.exchange(true, std::memory_order_acq_rel)) return;
     probeThread_ = std::thread([this] {
         HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        probeChroma444();
         ensureHevcSupported();
         if (SUCCEEDED(hr)) CoUninitialize();
     });
+}
+
+void Rtc::probeChroma444() {
+    if (!chroma444Supported()) chroma444_.store(supportsChroma444(), std::memory_order_release);
 }
 
 bool Rtc::ensureHevcSupported() {
@@ -269,7 +275,7 @@ void Session::syncAudioLocked(bool wantAudio) {
 bool Session::answer(const std::string& offer, const std::vector<std::string>& hostIps, bool audio,
                      std::string& sdpOut, std::string& errOut,
                      const std::string& codec, const std::string& preferredCodec, bool direct,
-                     int hevcLevel, int maxWidth, int maxHeight, bool hdr) {
+                     int hevcLevel, int maxWidth, int maxHeight, bool hdr, bool chroma444) {
     std::lock_guard lock(negotiation_);
     if (!transport_) {
         errOut = "Session is closed";
@@ -318,6 +324,7 @@ bool Session::answer(const std::string& offer, const std::vector<std::string>& h
         const bool hasHevc = asksH265 ? rtc_.ensureHevcSupported() : rtc_.hevcSupported();
         const bool wantH265 = asksH265 && hasHevc;
         const bool wantMain10 = hdr && display_.hdr && wantH265;
+        const bool wantHigh444 = chroma444 && !wantH265 && rtc_.chroma444Supported();
         if (!autoSelect && (requested == "H265" || requested == "HEVC") && !hasHevc) {
             errOut = "Unsupported host codec: " + requested;
             return false;
@@ -329,6 +336,7 @@ bool Session::answer(const std::string& offer, const std::vector<std::string>& h
 
         tailrtc_set_preferred_codec(transport_, wantH265 ? "H265" : "H264");
         tailrtc_set_prefer_h265_main10(transport_, wantMain10 ? 1 : 0);
+        tailrtc_set_prefer_h264_high444(transport_, wantHigh444 ? 1 : 0);
         const bool tailscaleOnly = !direct && !allLoopback;
         tailrtc_set_tailscale_only(transport_, tailscaleOnly ? 1 : 0);
         tailrtc_set_bitrate_limits(transport_, 300000u, static_cast<uint32_t>(std::max(300000, maxBitrate_)));
@@ -348,7 +356,8 @@ bool Session::answer(const std::string& offer, const std::vector<std::string>& h
         tailrtc_get_stats(transport_, &st);
         negotiatedCodec_ = st.negotiated_codec;
         const VideoCodec encCodec = (negotiatedCodec_ == TAILRTC_CODEC_H265) ? VideoCodec::H265 : VideoCodec::H264;
-        const H264Profile h264Profile = h264ProfileFromLevelId(st.negotiated_profile_level_id);
+        H264Profile h264Profile = h264ProfileFromLevelId(st.negotiated_profile_level_id);
+        if (h264Profile == H264Profile::High444 && !wantHigh444) h264Profile = H264Profile::High;
         const CaptureLimits limits = (encCodec == VideoCodec::H265)
             ? resolveHevcLimits(st.negotiated_fmtp, hevcLevel)
             : resolveH264Limits(st.negotiated_profile_level_id);

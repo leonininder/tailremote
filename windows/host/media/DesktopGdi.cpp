@@ -222,7 +222,7 @@ void Desktop::setSoftwareBridgeRecoveryPolicy(uint64_t probeDelayMs, uint32_t su
 }
 
 bool Desktop::initSoftwareGdiFallback(std::string* err, bool recoverable) {
-    hdrOutput_ = false;
+    hdrOutput_ = chroma444_ = false;
     wgcBridge_.reset();
     graphics_.reset();
     resetCachedCaptureState();

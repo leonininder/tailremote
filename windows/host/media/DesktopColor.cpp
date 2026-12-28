@@ -93,6 +93,17 @@ float cb=(128.0+224.0*dot(rgb,float3(-0.114572,-0.385428,0.5)))/255.0;
 float cr=(128.0+224.0*dot(rgb,float3(0.5,-0.454153,-0.045847)))/255.0;
 return saturate(float2(cb,cr));
 }
+float4 psAyuv(VSOut i):SV_Target{
+uint texW,texH;
+srcTex.GetDimensions(texW,texH);
+float3 rgb;
+if(texW==uint(dstWidth)&&texH==uint(dstHeight)){rgb=toSrgb(srcTex.Load(int3(int2(i.pos.xy),0)).rgb);}
+else{float2 uv=i.pos.xy/float2(dstWidth,dstHeight);rgb=toSrgb(srcTex.SampleLevel(srcSampler,uv,0).rgb);}
+float y=(16.0+219.0*dot(rgb,float3(0.2126,0.7152,0.0722)))/255.0;
+float cb=(128.0+224.0*dot(rgb,float3(-0.114572,-0.385428,0.5)))/255.0;
+float cr=(128.0+224.0*dot(rgb,float3(0.5,-0.454153,-0.045847)))/255.0;
+return saturate(float4(cr,cb,y,1.0));
+}
 float4 psTonemap(VSOut i):SV_Target{
 float3 rgb=toSrgb(srcTex.Load(int3(int2(i.pos.xy),0)).rgb);
 return float4(rgb,1.0);
@@ -229,7 +240,8 @@ bool Desktop::initNv12Shader() {
     }
 
     D3D11_RENDER_TARGET_VIEW_DESC yDesc{};
-    yDesc.Format = hdrOutput_ ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+    // An AYUV texture viewed as R8G8B8A8 holds V, U, Y, A.
+    yDesc.Format = hdrOutput_ ? DXGI_FORMAT_R16_UNORM : chroma444_ ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R8_UNORM;
     yDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
     if (FAILED(device_->CreateRenderTargetView(surface_.Get(), &yDesc, &yRtv_))) {
         resetNv12Only();
@@ -239,16 +251,16 @@ bool Desktop::initNv12Shader() {
     D3D11_RENDER_TARGET_VIEW_DESC uvDesc{};
     uvDesc.Format = hdrOutput_ ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
     uvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-    if (FAILED(device_->CreateRenderTargetView(surface_.Get(), &uvDesc, &uvRtv_))) {
+    if (!chroma444_ && FAILED(device_->CreateRenderTargetView(surface_.Get(), &uvDesc, &uvRtv_))) {
         resetNv12Only();
         return false;
     }
 
     ComPtr<ID3DBlob> yBlob, uvBlob;
-    if (!compileHlsl(hdrOutput_ ? "psYP010" : "psY", "ps_4_0", yBlob) ||
-        !compileHlsl(hdrOutput_ ? "psUVP010" : "psUV", "ps_4_0", uvBlob) ||
+    if (!compileHlsl(hdrOutput_ ? "psYP010" : chroma444_ ? "psAyuv" : "psY", "ps_4_0", yBlob) ||
+        (!chroma444_ && !compileHlsl(hdrOutput_ ? "psUVP010" : "psUV", "ps_4_0", uvBlob)) ||
         FAILED(device_->CreatePixelShader(yBlob->GetBufferPointer(), yBlob->GetBufferSize(), nullptr, &yPs_)) ||
-        FAILED(device_->CreatePixelShader(uvBlob->GetBufferPointer(), uvBlob->GetBufferSize(), nullptr, &uvPs_))) {
+        (!chroma444_ && FAILED(device_->CreatePixelShader(uvBlob->GetBufferPointer(), uvBlob->GetBufferSize(), nullptr, &uvPs_)))) {
         resetNv12Only();
         return false;
     }
@@ -264,7 +276,7 @@ bool Desktop::initNv12Shader() {
         resetNv12Only();
         return false;
     }
-    colorConvertMode_ = hdrOutput_ ? "hlsl_bt2020_pq" : "hlsl_bt709";
+    colorConvertMode_ = hdrOutput_ ? "hlsl_bt2020_pq" : chroma444_ ? "hlsl_bt709_444" : "hlsl_bt709";
     return true;
 }
 
@@ -435,13 +447,15 @@ bool Desktop::convertWithShader(ID3D11Texture2D* texture, std::string* err) {
     context_->PSSetShader(yPs_.Get(), nullptr, 0);
     context_->Draw(3, 0);
 
-    // UV Pass ((width_ / 2) x (height_ / 2))
-    D3D11_VIEWPORT uvVp{0.0f, 0.0f, static_cast<float>(width_ / 2), static_cast<float>(height_ / 2), 0.0f, 1.0f};
-    rtv = uvRtv_.Get();
-    context_->RSSetViewports(1, &uvVp);
-    context_->OMSetRenderTargets(1, &rtv, nullptr);
-    context_->PSSetShader(uvPs_.Get(), nullptr, 0);
-    context_->Draw(3, 0);
+    // UV Pass ((width_ / 2) x (height_ / 2)); the 4:4:4 pass above already wrote every channel.
+    if (!chroma444_) {
+        D3D11_VIEWPORT uvVp{0.0f, 0.0f, static_cast<float>(width_ / 2), static_cast<float>(height_ / 2), 0.0f, 1.0f};
+        rtv = uvRtv_.Get();
+        context_->RSSetViewports(1, &uvVp);
+        context_->OMSetRenderTargets(1, &rtv, nullptr);
+        context_->PSSetShader(uvPs_.Get(), nullptr, 0);
+        context_->Draw(3, 0);
+    }
 
     ID3D11RenderTargetView* nullRtv = nullptr;
     ID3D11ShaderResourceView* nullSrv = nullptr;
@@ -468,7 +482,7 @@ bool Desktop::convert(ID3D11Texture2D* texture, std::string* err) {
         context_->CopyResource(capturedFrame_.Get(), texture);
         texture = capturedFrame_.Get();
     }
-    if (yRtv_ && uvRtv_ && fullscreenVs_ && yPs_ && uvPs_ && colorParamsCb_) {
+    if (yRtv_ && yPs_ && (chroma444_ || (uvRtv_ && uvPs_)) && fullscreenVs_ && colorParamsCb_) {
         return convertWithShader(texture, err);
     }
     D3D11_TEXTURE2D_DESC srcDesc{};

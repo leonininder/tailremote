@@ -23,8 +23,11 @@ struct Rtc {
     void startHevcProbe();
     bool hevcSupported() const { return hevc_.load(std::memory_order_acquire); }
     bool ensureHevcSupported();
+    void probeChroma444();
+    bool chroma444Supported() const { return chroma444_.load(std::memory_order_acquire); }
 private:
     std::atomic_bool hevc_{false};
+    std::atomic_bool chroma444_{false};
     std::atomic_bool probeStarted_{false};
     std::thread probeThread_;
 };
@@ -63,7 +66,7 @@ public:
                 std::string& sdpOut, std::string& errOut,
                 const std::string& codec = "", const std::string& preferredCodec = "",
                 bool direct = false, int hevcLevel = 0, int maxWidth = 0, int maxHeight = 0,
-                bool hdr = false);
+                bool hdr = false, bool chroma444 = false);
     std::shared_ptr<StreamStats> stats = std::make_shared<StreamStats>();
     SessionDiag diagnostics() const;
     bool expired() const;

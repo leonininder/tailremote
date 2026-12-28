@@ -292,6 +292,8 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
                .set("url", netAuthority.empty() ? std::string() : "https://" + netAuthority)
                .set("screenRecording", !outputs.empty())
                .set("accessibility", true)
+               .set("chroma444", rtc.chroma444Supported() &&
+                    std::any_of(outputs.begin(), outputs.end(), [](const Display& d) { return d.vendor == 0x10DE; }))
                .set("stylus", stylusSupported());
         auto codecs = payload.addArr("codecs");
         if (rtc.hevcSupported()) codecs.push("H265");

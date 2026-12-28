@@ -46,7 +46,7 @@ class Desktop {
 public:
     static std::unique_ptr<Desktop> create(const Display& display, std::string* err = nullptr,
                                            int targetWidth = 0, int targetHeight = 0,
-                                           bool hdrOutput = false);
+                                           bool hdrOutput = false, bool chroma444 = false);
     ~Desktop();
     // Acquires and converts on the same D3D11 device.
     CaptureResult captureFrame(unsigned timeout, bool showCursor = false, std::string* err = nullptr);
@@ -70,8 +70,11 @@ public:
     const char* captureMode() const;
     const char* colorConvertMode() const { return colorConvertMode_; }
     bool isHdrOutput() const { return hdrOutput_; }
+    // texture() is DXGI_FORMAT_AYUV (BT.709, limited range) instead of NV12.
+    bool isChroma444() const { return chroma444_; }
 
 private:
+    friend struct DesktopTestAccess;
     Desktop() = default;
     static bool findOutputOnAnyHardwareAdapter(IDXGIFactory1* factory, const wchar_t* deviceName, LUID skipLuid,
                                               ComPtr<IDXGIAdapter1>& adapterOut, ComPtr<IDXGIOutput1>& outputOut);
@@ -79,7 +82,8 @@ private:
     static bool queryLiveOutputHdr(LUID adapterLuid, const std::wstring& deviceName,
                                    IDXGIOutput1* fallbackOutput, bool currentHdr);
     static bool isSecureDesktopActive();
-    bool init(const Display& display, std::string* err, int targetWidth, int targetHeight, bool hdrOutput);
+    bool init(const Display& display, std::string* err, int targetWidth, int targetHeight, bool hdrOutput,
+              bool chroma444);
     bool openBridge(bool showCursor);
     ULONGLONG firstWgcFrameBy_{};
     ULONGLONG nextBridgeRetryAt_{};
@@ -130,6 +134,7 @@ private:
     ULONGLONG nextGdiCaptureAt_{};
     bool hdr_ = false;
     bool hdrOutput_ = false;
+    bool chroma444_ = false;
     float sdrWhiteScale_ = 1.0f;
     ULONGLONG nextHdrCheckAt_{};
     std::unique_ptr<WgcBridgeClient> wgcBridge_;
