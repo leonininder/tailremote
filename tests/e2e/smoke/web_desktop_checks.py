@@ -779,8 +779,11 @@ def run_virtual_display_gpu_check(
                           "canRestore": False, "gpu": "Card A"}],
             "language": "en", "update": None,
         })
-        cdp.call("Page.navigate", {"url": f"{base_url}/display/win-gpu-1?chroma=444"}, session_id=sid)
+        cdp.call("Page.navigate", {"url": f"{base_url}/display/old-id?chroma=444"}, session_id=sid)
         wait_until(lambda: cdp.evaluate("document.getElementById('displayButton')?.textContent?.trim() === 'Virtual Display'", sid), "Timed out loading win-gpu-1")
+        # The display id in the address is outdated after a driver restart; the options must survive.
+        if cdp.evaluate("location.pathname + location.search", sid) != "/display/win-gpu-1?chroma=444":
+            raise RuntimeError("Address lost its options: " + cdp.evaluate("location.href", sid))
 
         def read_menu() -> Any:
             return cdp.evaluate(

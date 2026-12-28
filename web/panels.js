@@ -249,7 +249,7 @@ export function installPanels({
                 const fallback = refreshed.displays.find((item) => item.primary) || refreshed.displays[0];
                 if (fallback) await selectDisplay(fallback, true);
                 else {
-                  history.replaceState(null, '', '/');
+                  history.replaceState(null, '', '/' + location.search);
                   await load();
                 }
               }
@@ -262,7 +262,7 @@ export function installPanels({
         }
 
         const link = el('a', null, 'rowIconBtn');
-        link.href = '/display/' + encodeURIComponent(d.id);
+        link.href = '/display/' + encodeURIComponent(d.id) + location.search;
         link.target = '_blank';
         link.rel = 'noopener';
         link.title = t('panel.openNewTab');
